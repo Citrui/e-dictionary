@@ -23,7 +23,7 @@ internal fun BackupSettings(vm: BackupViewModel, onRestored: () -> Unit) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("单词本备份", style = MaterialTheme.typography.titleLarge)
             Text("选择手机 Documents 下的文件夹，应用会在其中创建“日词备份”。卸载后文件仍保留；重装后选择同一个文件夹恢复。", style = MaterialTheme.typography.bodyMedium)
-            Text("保存单词、完整文字释义、加入日期及复习进度。词典 MDX 和配套资源请另行保留。", style = MaterialTheme.typography.bodySmall)
+            Text("保存单词、词典正文与排版、已有网络释义、加入日期及复习进度。词典 MDX、图片和音频请另行保留。", style = MaterialTheme.typography.bodySmall)
             Text(if (state.active) "自动备份已开启（改动后约 1 秒）" else "自动备份未开启")
             state.folder?.let { Text("所选目录：${Uri.decode(it).substringAfterLast("/tree/").trimEnd('/').let { path -> if (path.endsWith("日词备份")) path else "$path/日词备份" }}", style = MaterialTheme.typography.bodySmall) }
             state.lastBackup?.let { Text("最近成功备份：$it", style = MaterialTheme.typography.bodySmall) }

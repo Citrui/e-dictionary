@@ -35,11 +35,15 @@ class WordRepository(private val database: WordDatabase) {
             example = entry.examples().joinToString("\n"),
             audioUrl = entry.audioUrl()
         )
-        dao.cacheNetwork(NetworkWord(cached.word, cached.phonetic, cached.meaning, cached.example, cached.audioUrl))
+        database.withTransaction {
+            dao.cacheNetwork(NetworkWord(cached.word, cached.phonetic, cached.meaning, cached.example, cached.audioUrl))
+            // A network response arriving after the save button still belongs to the saved word.
+            if (dao.isSaved(cached.word)) dao.saveSources(listOf(networkSource(cached)))
+        }
         return cached
     }
 
-    suspend fun save(cached: CachedWord): String = database.withTransaction {
+    suspend fun save(cached: CachedWord, sources: List<SavedSource> = emptyList(), styles: List<SavedStyle> = emptyList()): String = database.withTransaction {
         val word = normalize(cached.word)
         dao.cacheWord(cached.copy(word = word))
         val now = System.currentTimeMillis()
@@ -47,6 +51,9 @@ class WordRepository(private val database: WordDatabase) {
             .toLocalDate().format(DateTimeFormatter.ISO_LOCAL_DATE)
         dao.addWordDay(WordDay(word, dateKey, now))
         dao.initializeReview(ReviewState(word, nextReviewAt = now))
+        dao.saveStyles(styles)
+        dao.saveSources(sources.map { it.copy(word = word) })
+        dao.cachedNetwork(word)?.let { dao.saveSources(listOf(networkSource(it))) }
         dateKey
     }
 
@@ -183,6 +190,8 @@ class WordRepository(private val database: WordDatabase) {
         dao.updateReview(word, now + delay, interval, now)
         dao.addReviewLog(ReviewLog(word = word, reviewedAt = now, grade = grade.name))
     }
+
+    private fun networkSource(word: CachedWord) = SavedSource(word.word, "network", "网络释义", "", word.meaning, word.phonetic, word.example)
 
     private fun parseDate(value: String): LocalDate = LocalDate.parse(value, DateTimeFormatter.ISO_LOCAL_DATE)
     private fun normalize(word: String) = word.trim().lowercase(Locale.ROOT)

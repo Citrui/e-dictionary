@@ -12,7 +12,7 @@ import java.io.File
 import java.util.UUID
 
 data class InstalledDictionary(val id: String, val name: String, val entries: Int, val cover: String?, val assets: Int)
-data class LocalDefinition(val dictionaryId: String, val dictionaryName: String, val word: String, val html: String, val text: String)
+data class LocalDefinition(val dictionaryId: String, val dictionaryName: String, val word: String, val html: String, val text: String, val savedCss: String? = null)
 
 /** Each completed import is an independent read-only index; an interrupted import is never published. */
 class DictionaryLibrary(private val context: Context) {
@@ -153,12 +153,17 @@ class DictionaryLibrary(private val context: Context) {
         }
         document.head().appendElement("meta").attr("name", "viewport").attr("content", "width=device-width, initial-scale=1")
         val assets = File(dictionaryDir(definition.dictionaryId), "assets").listFiles().orEmpty()
-        assets.filter { it.extension.equals("css", true) }.forEach {
+        if (definition.savedCss != null) document.head().appendElement("style").text(definition.savedCss)
+        else assets.filter { it.extension.equals("css", true) }.forEach {
             document.head().appendElement("link").attr("rel", "stylesheet").attr("href", Uri.encode(it.name))
         }
         document.head().appendElement("style").text("body{padding:12px;margin:0;overflow-wrap:anywhere;background:white;color:#182622}img{max-width:100%;height:auto} a{color:#237665}")
         return document.outerHtml()
     }
+
+    fun snapshotCss(id: String): String = File(dictionaryDir(id), "assets").listFiles().orEmpty()
+        .filter { it.extension.equals("css", true) }.sortedBy { it.name }
+        .joinToString("\n") { it.readText().replace("xhtml\\:", "") }
 
     /** Browser requests may only read resources from this dictionary's assets directory. */
     fun resource(id: String, path: String): File? {

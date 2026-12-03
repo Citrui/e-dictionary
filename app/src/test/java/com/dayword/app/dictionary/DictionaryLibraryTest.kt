@@ -73,6 +73,32 @@ class DictionaryLibraryTest {
         } finally { db.close(); context.deleteDatabase("dayword.db") }
     }
 
+    @Test fun savesBothSourcesAndRetainsLayoutAfterDictionaryRemoval() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(context, WordDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val library = DictionaryLibrary(context)
+            val css = File(context.cacheDir, "test.css").apply { writeText("b{color:red}") }
+            val dictionary = library.importDictionary(listOf(fixture(), Uri.fromFile(css))) {}
+            val local = library.lookup("apple").single()
+            val repository = WordRepository(db)
+            val source = SavedSource("apple", local.dictionaryId, local.dictionaryName, local.html, local.text, "", "")
+            val style = SavedStyle(dictionary.id, library.snapshotCss(dictionary.id))
+            repository.save(CachedWord("apple", "", local.text, "", ""), listOf(source), listOf(style))
+            // Simulate the network response arriving after saving the local definition.
+            repository.cache(DictionaryEntry(word = "apple", meanings = listOf(Meaning(definitions = listOf(Definition("A fruit"))))))
+            assertEquals(2, db.wordDao().savedSources("apple").size)
+            library.remove(dictionary.id)
+            val restored = db.wordDao().savedSources("apple").first { it.sourceId != "network" }
+            val html = library.displayHtml(LocalDefinition(restored.sourceId, restored.sourceName, "apple", restored.html, restored.meaning, db.wordDao().savedStyle(restored.sourceId)!!.css))
+            assertTrue(html.contains("b{color:red}"))
+            assertTrue(html.contains("苹果"))
+            assertEquals("A fruit", db.wordDao().savedSources("apple").first { it.sourceId == "network" }.meaning)
+            // A later save with no live local dictionary must not erase the stored layout.
+            repository.save(CachedWord("apple", "", "A fruit", "", ""))
+            assertEquals(2, db.wordDao().savedSources("apple").size)
+        } finally { db.close() }
+    }
+
     @Test fun networkCacheAndSavedLocalDefinitionRemainIndependent() = runBlocking {
         val database = Room.inMemoryDatabaseBuilder(context, WordDatabase::class.java).allowMainThreadQueries().build()
         try {

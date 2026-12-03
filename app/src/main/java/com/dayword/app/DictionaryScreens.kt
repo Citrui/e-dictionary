@@ -108,7 +108,6 @@ internal fun LookupScreen(
     onClearMessage: () -> Unit
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    var plainText by remember(state.query) { mutableStateOf(false) }
     var selectedId by remember(state.query, state.localResults.map { it.dictionaryId }) { mutableStateOf(state.localResults.firstOrNull()?.dictionaryId) }
     LaunchedEffect(state.query) { if (state.query.isNotBlank()) query = state.query }
     val context = LocalContext.current
@@ -166,10 +165,7 @@ internal fun LookupScreen(
                 }
                 selectedWord?.let { word -> Button(onClick = { onAdd(word) }, modifier = Modifier.fillMaxWidth()) { Text("加入今天的单词本") } }
             }
-            if (local != null) {
-                item { TextButton(onClick = { plainText = !plainText }) { Text(if (plainText) "查看词典排版" else "查看文字版") } }
-
-            } else {
+            if (local == null) {
                 if (state.loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("正在获取网络释义…") }
                 state.error?.let { item { Text(it, style = MaterialTheme.typography.bodySmall) } }
                 state.result?.let { word ->
@@ -189,11 +185,7 @@ internal fun LookupScreen(
     }
     if (local != null) {
         key(local.dictionaryId, local.html) {
-            if (plainText) {
-                Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp)) {
-                    Text(local.text, lineHeight = 25.sp)
-                }
-            } else DictionaryHtml(local, library, onSearch, Modifier.weight(1f).fillMaxWidth())
+            DictionaryHtml(local, library, onSearch, Modifier.weight(1f).fillMaxWidth())
         }
     }
     }

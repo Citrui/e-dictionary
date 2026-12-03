@@ -30,6 +30,11 @@ class WordbookBackupTest {
             dao.insertDailyPlan(DailyPlanEntity("2026-12-04", 3, 2, "2026-11-01", "2026-11-05"))
             dao.insertDailyTasks(listOf(DailyTaskEntity("2026-12-04", "recent", "aback", "2026-12-01", false, 2)))
             dao.saveArchiveCursor(ArchiveCursorEntity(nextDate = "2026-11-06"))
+            dao.saveSources(listOf(
+                SavedSource("aback", "dictionary", "牛津", "<b>完整排版</b>", longMeaning, "", ""),
+                SavedSource("aback", "network", "网络释义", "", "surprised", "əˈbæk", "taken aback")
+            ))
+            dao.saveStyles(listOf(SavedStyle("dictionary", "b{color:blue}")))
             val serialized = WordbookBackup(source).export()
             WordbookBackup(target).restore(serialized)
             val before = WordbookBackup.decode(serialized).getJSONObject("tables")
@@ -38,6 +43,24 @@ class WordbookBackupTest {
             assertEquals(longMeaning, target.wordDao().cachedWord("aback")!!.meaning)
             assertEquals("2026-11-06", target.wordDao().archiveCursor()!!.nextDate)
             assertEquals(3, target.wordDao().dailyPlan("2026-12-04")!!.recentRound)
+        } finally { source.close(); target.close() }
+    }
+
+    @Test fun oldVersionBackupStillRestoresWithoutNewSourceTables() = runBlocking {
+        val source = database(); val target = database()
+        try {
+            source.wordDao().cacheWord(CachedWord("old", "", "preserved", "", ""))
+            source.wordDao().addWordDay(WordDay("old", "2026-12-01", 1))
+            val envelope = JSONObject(WordbookBackup(source).export())
+            val payload = JSONObject(envelope.getString("payload")).put("schema", 3)
+            payload.getJSONObject("tables").remove("saved_sources")
+            payload.getJSONObject("tables").remove("saved_styles")
+            val text = payload.toString()
+            envelope.put("payload", text).put("sha256", MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) })
+            WordbookBackup(target).restore(envelope.toString())
+            assertEquals("preserved", target.wordDao().cachedWord("old")!!.meaning)
+            assertEquals("old", target.wordDao().wordsForDate("2026-12-01").single().word)
+            assertTrue(target.wordDao().savedSources("old").isEmpty())
         } finally { source.close(); target.close() }
     }
 

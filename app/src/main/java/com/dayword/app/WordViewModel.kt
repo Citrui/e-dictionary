@@ -129,9 +129,16 @@ class WordViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun addWord(word: CachedWord) {
+        val currentSearch = _search.value.takeIf { it.query.equals(word.word, true) }
+        val existingDefinitions = currentSearch?.localResults.orEmpty()
         viewModelScope.launch {
             try {
-                val date = withContext(Dispatchers.IO) { repository.save(word) }
+                val date = withContext(Dispatchers.IO) {
+                    val definitions = if (currentSearch?.localLoading == true) library.lookup(word.word) else existingDefinitions
+                    val sources = definitions.map { com.dayword.app.data.SavedSource(word.word, it.dictionaryId, it.dictionaryName, it.html, it.text, "", "") }
+                    val styles = definitions.map { com.dayword.app.data.SavedStyle(it.dictionaryId, library.snapshotCss(it.dictionaryId)) }
+                    repository.save(word, sources, styles)
+                }
                 _saveMessage.value = "${word.word} 已加入 $date 的单词本"
                 refreshTodayPlan()
             } catch (e: CancellationException) { throw e }

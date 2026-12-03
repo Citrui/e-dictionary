@@ -23,6 +23,15 @@ data class CachedWord(
     val audioUrl: String
 )
 
+@Entity(tableName = "saved_sources", primaryKeys = ["word", "sourceId"])
+data class SavedSource(
+    val word: String, val sourceId: String, val sourceName: String,
+    val html: String, val meaning: String, val phonetic: String, val example: String
+)
+
+@Entity(tableName = "saved_styles")
+data class SavedStyle(@PrimaryKey val dictionaryId: String, val css: String)
+
 @Entity(tableName = "network_cache")
 data class NetworkWord(
     @PrimaryKey val word: String,
@@ -114,6 +123,21 @@ data class DueWordRow(
 @Dao
 interface WordDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveSources(sources: List<SavedSource>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveStyles(styles: List<SavedStyle>)
+
+    @Query("SELECT * FROM saved_sources WHERE word = :word ORDER BY sourceId")
+    suspend fun savedSources(word: String): List<SavedSource>
+
+    @Query("SELECT * FROM saved_styles WHERE dictionaryId = :id")
+    suspend fun savedStyle(id: String): SavedStyle?
+
+    @Query("SELECT EXISTS(SELECT 1 FROM word_days WHERE word = :word)")
+    suspend fun isSaved(word: String): Boolean
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun cacheWord(word: CachedWord)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -203,9 +227,9 @@ data class WordDateRow(val word: String, val sourceDate: String)
 @Database(
     entities = [
         CachedWord::class, WordDay::class, ReviewState::class, ReviewLog::class,
-        DailyPlanEntity::class, DailyTaskEntity::class, ArchiveCursorEntity::class, NetworkWord::class
+        DailyPlanEntity::class, DailyTaskEntity::class, ArchiveCursorEntity::class, NetworkWord::class, SavedSource::class, SavedStyle::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class WordDatabase : RoomDatabase() {
@@ -229,12 +253,19 @@ abstract class WordDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `saved_sources` (`word` TEXT NOT NULL, `sourceId` TEXT NOT NULL, `sourceName` TEXT NOT NULL, `html` TEXT NOT NULL, `meaning` TEXT NOT NULL, `phonetic` TEXT NOT NULL, `example` TEXT NOT NULL, PRIMARY KEY(`word`, `sourceId`))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `saved_styles` (`dictionaryId` TEXT NOT NULL, `css` TEXT NOT NULL, PRIMARY KEY(`dictionaryId`))")
+            }
+        }
+
         fun get(context: Context): WordDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext,
                 WordDatabase::class.java,
                 "dayword.db"
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
         }
     }
 }

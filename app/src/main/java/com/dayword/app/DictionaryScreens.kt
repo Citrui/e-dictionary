@@ -11,6 +11,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -41,7 +42,7 @@ import java.io.ByteArrayInputStream
 import java.util.Locale
 
 @Composable
-internal fun DictionarySettingsScreen(modifier: Modifier, vm: LibraryViewModel) {
+internal fun DictionarySettingsScreen(modifier: Modifier, vm: LibraryViewModel, backupVm: com.dayword.app.backup.BackupViewModel, onRestored: () -> Unit) {
     val state by vm.state.collectAsState()
     var assetTarget by rememberSaveable { mutableStateOf<String?>(null) }
     var deleteTarget by remember { mutableStateOf<InstalledDictionary?>(null) }
@@ -54,6 +55,7 @@ internal fun DictionarySettingsScreen(modifier: Modifier, vm: LibraryViewModel) 
     }
     LaunchedEffect(Unit) { vm.refresh() }
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { BackupSettings(backupVm, onRestored) }
         item {
             Text("词典管理", style = MaterialTheme.typography.headlineSmall)
             Text("添加 MDX 词典后，即可离线查词和输入联想。", modifier = Modifier.padding(top = 8.dp))
@@ -115,7 +117,8 @@ internal fun LookupScreen(
     DisposableEffect(tts) { onDispose { tts.shutdown() } }
     val local = state.localResults.firstOrNull { it.dictionaryId == selectedId }
     val selectedWord = if (local != null) CachedWord(state.query, "", local.text, "", "") else state.result
-    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(modifier.fillMaxSize()) {
+    LazyColumn(if (local != null) Modifier.fillMaxWidth().heightIn(max = 250.dp) else Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             OutlinedTextField(query, onValueChange = { query = it; onSuggest(it) }, singleLine = true,
                 modifier = Modifier.fillMaxWidth(), placeholder = { Text("输入单词或短语") },
@@ -163,8 +166,7 @@ internal fun LookupScreen(
             }
             if (local != null) {
                 item { TextButton(onClick = { plainText = !plainText }) { Text(if (plainText) "查看词典排版" else "查看文字版") } }
-                if (plainText) item { Text(local.text, lineHeight = 25.sp) }
-                else item(key = "local-${state.query}-${local.dictionaryId}") { DictionaryHtml(local, library, onSearch) }
+
             } else {
                 if (state.loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("正在获取网络释义…") }
                 state.error?.let { item { Text(it, style = MaterialTheme.typography.bodySmall) } }
@@ -183,10 +185,20 @@ internal fun LookupScreen(
             }
         }
     }
+    if (local != null) {
+        key(local.dictionaryId, local.html) {
+            if (plainText) {
+                Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp)) {
+                    Text(local.text, lineHeight = 25.sp)
+                }
+            } else DictionaryHtml(local, library, onSearch, Modifier.weight(1f).fillMaxWidth())
+        }
+    }
+    }
 }
 
 @Composable
-private fun DictionaryHtml(definition: LocalDefinition, library: DictionaryLibrary, onLookup: (String) -> Unit) {
+internal fun DictionaryHtml(definition: LocalDefinition, library: DictionaryLibrary, onLookup: (String) -> Unit, modifier: Modifier) {
     val lookup by rememberUpdatedState(onLookup)
     var html by remember(definition) { mutableStateOf<String?>(null) }
     var failure by remember(definition) { mutableStateOf<String?>(null) }
@@ -197,8 +209,13 @@ private fun DictionaryHtml(definition: LocalDefinition, library: DictionaryLibra
     }
     failure?.let { Text(it) }
     val body = html ?: return
-    AndroidView(modifier = Modifier.fillMaxWidth().height(480.dp), factory = { ctx ->
+    AndroidView(modifier = modifier, factory = { ctx ->
         WebView(ctx).apply {
+            isVerticalScrollBarEnabled = true
+            setOnTouchListener { view, event ->
+                view.parent?.requestDisallowInterceptTouchEvent(event.actionMasked != android.view.MotionEvent.ACTION_UP && event.actionMasked != android.view.MotionEvent.ACTION_CANCEL)
+                false
+            }
             settings.javaScriptEnabled = false
             settings.allowFileAccess = false
             settings.allowContentAccess = false

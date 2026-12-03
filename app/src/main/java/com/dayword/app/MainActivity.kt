@@ -121,6 +121,7 @@ private enum class AppTab(val title: String) {
 private fun DaywordApp(vm: WordViewModel) {
     var selectedTab by remember { mutableStateOf(AppTab.LOOKUP) }
     val libraryVm: LibraryViewModel = viewModel()
+    val backupVm: com.dayword.app.backup.BackupViewModel = viewModel()
     val suggestions by vm.suggestions.collectAsState()
     val books by vm.wordbook.collectAsState()
     val search by vm.search.collectAsState()
@@ -195,7 +196,7 @@ private fun DaywordApp(vm: WordViewModel) {
                     onNextRound = vm::advanceRound
                 )
             }
-            AppTab.SETTINGS -> DictionarySettingsScreen(Modifier.padding(padding), libraryVm)
+            AppTab.SETTINGS -> DictionarySettingsScreen(Modifier.padding(padding), libraryVm, backupVm, vm::refreshTodayPlan)
             AppTab.PROGRESS -> ProgressScreen(Modifier.padding(padding), books, plan, reviewCount)
         }
     }
@@ -453,31 +454,8 @@ private fun SwipeWordRow(task: DailyTaskRow, allowSwipe: Boolean, onRemembered: 
 
 @Composable
 private fun WordDefinitionDialog(word: String, phonetic: String, meaning: String, example: String, date: String, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Column {
-                Text(word, fontWeight = FontWeight.Bold)
-                if (phonetic.isNotBlank()) Text(phonetic, color = Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
-            }
-        },
-        text = {
-            Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) {
-                Text("加入日期：${dateLabel(date)}", color = Muted, fontSize = 12.sp)
-                Spacer(Modifier.height(12.dp))
-                Text("释义", fontWeight = FontWeight.SemiBold)
-                meaning.lines().filter(String::isNotBlank).forEachIndexed { index, line ->
-                    Text("${index + 1}. $line", modifier = Modifier.padding(top = 6.dp), lineHeight = 22.sp)
-                }
-                if (example.isNotBlank()) {
-                    Spacer(Modifier.height(12.dp))
-                    Text("例句", fontWeight = FontWeight.SemiBold)
-                    Text(example, color = Muted, modifier = Modifier.padding(top = 5.dp), lineHeight = 21.sp)
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } }
-    )
+    StyledWordDialog(word, phonetic, meaning, example, date, onDismiss)
+
 }
 
 @Composable

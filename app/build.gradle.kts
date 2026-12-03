@@ -24,8 +24,8 @@ android {
         }
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.3.0"
+        versionCode = 5
+        versionName = "0.3.1"
     }
 
     val stableKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
@@ -58,6 +58,7 @@ android {
 }
 
 dependencies {
+    implementation("androidx.documentfile:documentfile:1.0.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
     implementation(project(":dictionary-core"))

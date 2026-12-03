@@ -220,6 +220,10 @@ private fun WordbookScreen(modifier: Modifier, rows: List<WordbookRow>, deleting
     var selected by remember { mutableStateOf<WordbookRow?>(null) }
     var deleteTarget by remember { mutableStateOf<WordbookRow?>(null) }
     var allDates by remember { mutableStateOf(false) }
+    var deletionDate by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(rows.map { it.dateKey }.toSet()) {
+        if (rows.none { it.dateKey == deletionDate }) deletionDate = null
+    }
     if (rows.isEmpty()) {
         EmptyState(modifier, "还没有单词", "查到单词后，点“加入今天的单词本”")
         return
@@ -239,10 +243,16 @@ private fun WordbookScreen(modifier: Modifier, rows: List<WordbookRow>, deleting
                     Icon(Icons.Filled.CalendarMonth, contentDescription = null, tint = Green, modifier = Modifier.size(18.dp))
                     Text(dateLabel(date), fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(start = 8.dp))
                     Text("${entries.size} 词", color = Muted, fontSize = 13.sp)
+                    TextButton(
+                        onClick = { deletionDate = if (deletionDate == date) null else date },
+                        enabled = !deleting,
+                        contentPadding = PaddingValues(horizontal = 10.dp)
+                    ) { Text(if (deletionDate == date) "完成" else "删除") }
                 }
             }
             items(entries, key = { "${it.word}-${it.dateKey}" }) { item ->
                 WordRow(item.word, item.phonetic, item.meaning, item.dateKey,
+                    showDelete = deletionDate == date,
                     deleteEnabled = !deleting,
                     onDelete = { allDates = false; deleteTarget = item }
                 ) { selected = item; onOpen(item) }
@@ -280,7 +290,7 @@ private fun WordbookScreen(modifier: Modifier, rows: List<WordbookRow>, deleting
 }
 
 @Composable
-private fun WordRow(word: String, phonetic: String, meaning: String, date: String, deleteEnabled: Boolean, onDelete: () -> Unit, onClick: () -> Unit) {
+private fun WordRow(word: String, phonetic: String, meaning: String, date: String, showDelete: Boolean, deleteEnabled: Boolean, onDelete: () -> Unit, onClick: () -> Unit) {
     Surface(
         color = Color.White,
         shape = RoundedCornerShape(8.dp),
@@ -295,7 +305,7 @@ private fun WordRow(word: String, phonetic: String, meaning: String, date: Strin
                 if (meaning.isNotBlank()) Text(meaning.lineSequence().first(), color = Muted, fontSize = 13.sp, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
             }
             Text(date.takeLast(5), color = Muted, fontSize = 12.sp)
-            IconButton(onClick = onDelete, enabled = deleteEnabled) {
+            if (showDelete) IconButton(onClick = onDelete, enabled = deleteEnabled) {
                 Icon(Icons.Filled.DeleteOutline, contentDescription = "删除 $word 在 $date 的记录", tint = Muted)
             }
         }

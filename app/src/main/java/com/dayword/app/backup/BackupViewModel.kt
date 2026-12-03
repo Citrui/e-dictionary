@@ -34,7 +34,7 @@ class BackupViewModel(app: Application) : AndroidViewModel(app) {
     init {
         viewModelScope.launch(Dispatchers.IO) {
             database.invalidationTracker.createFlow(*WordbookBackup.TABLES).debounce(1000).collect {
-                if (_state.value.active) runWork { writeSnapshot(); "已自动备份单词本和复习进度" }
+                runWork(onlyWhenActive = true) { writeSnapshot(); "已自动备份单词本和复习进度" }
             }
         }
         if (_state.value.folder != null) launchWork {
@@ -68,9 +68,9 @@ class BackupViewModel(app: Application) : AndroidViewModel(app) {
         // Preserve current data before replacement; safety copies never become the 'latest' restore target.
         writeVerified(target, "before-restore-${System.currentTimeMillis()}-${UUID.randomUUID()}.json", codec.export())
         codec.restore(valid)
+        withContext(Dispatchers.Main) { onRestored() }
         activate()
         writeSnapshot()
-        withContext(Dispatchers.Main) { onRestored() }
         "单词、加入日期和复习进度已恢复；恢复前的数据另存为 before-restore 文件"
     }
     fun restoreFile(uri: Uri, onRestored: () -> Unit) = launchWork {
@@ -83,8 +83,8 @@ class BackupViewModel(app: Application) : AndroidViewModel(app) {
         safety.writeText(codec.export())
         if (_state.value.folder != null) writeVerified(folder(), safety.name, safety.readText())
         codec.restore(text)
-        if (_state.value.folder != null) { activate(); writeSnapshot() }
         withContext(Dispatchers.Main) { onRestored() }
+        if (_state.value.folder != null) { activate(); writeSnapshot() }
         "已从文件恢复；请选择备份文件夹以持续保留数据"
     }
 
@@ -129,8 +129,10 @@ class BackupViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putString("lastBackup", time).apply()
         _state.update { it.copy(existing = true, lastBackup = time) }
     }
-    private fun launchWork(action: suspend () -> String) { viewModelScope.launch(Dispatchers.IO) { runWork(action) } }
-    private suspend fun runWork(action: suspend () -> String) = lock.withLock {
+    private fun launchWork(action: suspend () -> String) { viewModelScope.launch(Dispatchers.IO) { runWork(action = action) } }
+    private suspend fun runWork(onlyWhenActive: Boolean = false, action: suspend () -> String) = lock.withLock {
+        // Recheck inside the lock: selecting an existing folder can pause a queued automatic backup.
+        if (onlyWhenActive && !_state.value.active) return@withLock
         _state.update { it.copy(busy = true) }
         try { val message = action(); _state.update { it.copy(message = message, busy = false) } }
         catch (e: CancellationException) { throw e }

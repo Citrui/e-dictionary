@@ -117,8 +117,10 @@ internal fun LookupScreen(
     DisposableEffect(tts) { onDispose { tts.shutdown() } }
     val local = state.localResults.firstOrNull { it.dictionaryId == selectedId }
     val selectedWord = if (local != null) CachedWord(state.query, "", local.text, "", "") else state.result
-    Column(modifier.fillMaxSize()) {
-    LazyColumn(if (local != null) Modifier.fillMaxWidth().heightIn(max = 250.dp) else Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    BoxWithConstraints(modifier.fillMaxSize()) {
+    val controlsHeight = minOf(250.dp, maxHeight * 0.48f)
+    Column(Modifier.fillMaxSize()) {
+    LazyColumn(if (local != null) Modifier.fillMaxWidth().heightIn(max = controlsHeight) else Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             OutlinedTextField(query, onValueChange = { query = it; onSuggest(it) }, singleLine = true,
                 modifier = Modifier.fillMaxWidth(), placeholder = { Text("输入单词或短语") },
@@ -193,6 +195,7 @@ internal fun LookupScreen(
                 }
             } else DictionaryHtml(local, library, onSearch, Modifier.weight(1f).fillMaxWidth())
         }
+    }
     }
     }
 }

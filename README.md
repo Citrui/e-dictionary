@@ -31,6 +31,8 @@ gradle assembleDebug
 
 仓库包含 `.github/workflows/android-apk.yml`。推送到 `main` 或 `master` 后会自动编译；也可以在 GitHub 仓库的 **Actions → Android APK → Run workflow** 手动启动。成功后打开对应运行记录，在 **Artifacts** 下载 `dayword-debug-apk`，解压后安装 `app-debug.apk`。
 
+云端 APK 使用 GitHub Actions 仓库密钥中的固定签名。不要删除或替换 `ANDROID_KEYSTORE_BASE64` 与 `ANDROID_SIGNING_PASSWORD`，否则后续 APK 将不能覆盖之前用该密钥安装的版本。此前已经安装的 0.1/0.2 APK 使用临时签名，无法用新固定签名覆盖；一次性卸载会清除旧应用本地数据。安装本固定签名版本后，后续版本可以直接更新。
+
 ## 词典数据
 
 查询由 `https://api.dictionaryapi.dev/` 提供。词典覆盖和服务可用性取决于该第三方服务；项目没有包含或再分发第三方词典文件。

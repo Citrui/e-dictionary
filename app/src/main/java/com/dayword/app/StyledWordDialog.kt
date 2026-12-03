@@ -49,10 +49,12 @@ internal fun StyledWordDialog(word: String, phonetic: String, meaning: String, e
                     CachedWord(key, it.phonetic, it.meaning, it.example, "")
                 } ?: dao.cachedNetwork(key)
                 // Upgrade old bookmarks without changing their original collection dates.
-                if (dao.isSaved(key)) database.withTransaction {
-                    dao.saveStyles(live.map { SavedStyle(it.dictionaryId, library.snapshotCss(it.dictionaryId)) })
-                    dao.saveSources(live.map { SavedSource(key, it.dictionaryId, it.dictionaryName, it.html, it.text, "", "") })
-                    if (cachedNetwork != null) dao.saveSources(listOf(SavedSource(key, "network", "网络释义", "", cachedNetwork.meaning, cachedNetwork.phonetic, cachedNetwork.example)))
+                database.withTransaction {
+                    if (dao.isSaved(key)) {
+                        dao.saveStyles(live.map { SavedStyle(it.dictionaryId, library.snapshotCss(it.dictionaryId)) })
+                        dao.saveSources(live.map { SavedSource(key, it.dictionaryId, it.dictionaryName, it.html, it.text, "", "") })
+                        if (cachedNetwork != null) dao.saveSources(listOf(SavedSource(key, "network", "网络释义", "", cachedNetwork.meaning, cachedNetwork.phonetic, cachedNetwork.example)))
+                    }
                 }
                 (stored + live) to cachedNetwork
             }

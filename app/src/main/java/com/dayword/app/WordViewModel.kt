@@ -146,6 +146,27 @@ class WordViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private val _bookMessage = MutableStateFlow<String?>(null)
+    val bookMessage = _bookMessage.asStateFlow()
+    private val _deleting = MutableStateFlow(false)
+    val deleting = _deleting.asStateFlow()
+
+    fun deleteWord(row: WordbookRow, allDates: Boolean) {
+        if (_deleting.value) return
+        _deleting.value = true
+        viewModelScope.launch {
+            try {
+                val count = withContext(Dispatchers.IO) { repository.delete(row.word, row.dateKey, allDates) }
+                _bookMessage.value = if (count > 0) "已删除 ${row.word} 的 $count 条收藏记录" else "这条记录已不存在"
+                refreshTodayPlan()
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { _bookMessage.value = "删除失败，原记录已保留，请重试" }
+            finally { _deleting.value = false }
+        }
+    }
+
+    fun clearBookMessage() { _bookMessage.value = null }
+
     fun markRemembered(bucket: TaskBucket, task: DailyTaskRow) {
         val studyDate = _todayPlan.value?.studyDate ?: return
         viewModelScope.launch {

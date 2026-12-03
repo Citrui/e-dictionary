@@ -57,6 +57,23 @@ class WordRepository(private val database: WordDatabase) {
         dateKey
     }
 
+    /** Remove the chosen date, or every date, without leaving review tasks for deleted rows. */
+    suspend fun delete(word: String, dateKey: String, allDates: Boolean = false): Int = database.withTransaction {
+        val key = normalize(word)
+        val removed = dao.deleteWordDays(key, dateKey, allDates)
+        dao.deleteWordTasks(key, dateKey, allDates)
+        if (!dao.isSaved(key)) {
+            dao.deleteWordTasks(key, dateKey, true)
+            dao.deleteSavedSources(key)
+            dao.deleteSavedWord(key)
+            dao.deleteReviewState(key)
+            dao.deleteReviewLogs(key)
+            dao.deleteUnusedStyles()
+        }
+        dao.resetEmptyArchiveCursor()
+        removed
+    }
+
     suspend fun todayPlan(): TodayPlan {
         val today = LocalDate.now(ZoneId.systemDefault())
         val studyDate = today.toString()

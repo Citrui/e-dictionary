@@ -22,6 +22,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.BarChart
@@ -124,6 +128,12 @@ private fun DaywordApp(vm: WordViewModel) {
     val backupVm: com.dayword.app.backup.BackupViewModel = viewModel()
     val suggestions by vm.suggestions.collectAsState()
     val books by vm.wordbook.collectAsState()
+    val deleting by vm.deleting.collectAsState()
+    val bookMessage by vm.bookMessage.collectAsState()
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(bookMessage) {
+        bookMessage?.let { snackbar.showSnackbar(it); vm.clearBookMessage() }
+    }
     val search by vm.search.collectAsState()
     val saveMessage by vm.saveMessage.collectAsState()
     val plan by vm.todayPlan.collectAsState()
@@ -137,6 +147,7 @@ private fun DaywordApp(vm: WordViewModel) {
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         containerColor = Pale,
         topBar = {
             TopAppBar(
@@ -183,6 +194,8 @@ private fun DaywordApp(vm: WordViewModel) {
             AppTab.BOOK -> WordbookScreen(
                 modifier = Modifier.padding(padding),
                 rows = books,
+                deleting = deleting,
+                onDelete = vm::deleteWord,
                 onOpen = { selectedTab = AppTab.BOOK }
             )
             AppTab.REVIEW -> if (plan == null) {
@@ -203,8 +216,10 @@ private fun DaywordApp(vm: WordViewModel) {
 }
 
 @Composable
-private fun WordbookScreen(modifier: Modifier, rows: List<WordbookRow>, onOpen: (WordbookRow) -> Unit) {
+private fun WordbookScreen(modifier: Modifier, rows: List<WordbookRow>, deleting: Boolean, onDelete: (WordbookRow, Boolean) -> Unit, onOpen: (WordbookRow) -> Unit) {
     var selected by remember { mutableStateOf<WordbookRow?>(null) }
+    var deleteTarget by remember { mutableStateOf<WordbookRow?>(null) }
+    var allDates by remember { mutableStateOf(false) }
     if (rows.isEmpty()) {
         EmptyState(modifier, "还没有单词", "查到单词后，点“加入今天的单词本”")
         return
@@ -227,9 +242,37 @@ private fun WordbookScreen(modifier: Modifier, rows: List<WordbookRow>, onOpen: 
                 }
             }
             items(entries, key = { "${it.word}-${it.dateKey}" }) { item ->
-                WordRow(item.word, item.phonetic, item.meaning, item.dateKey) { selected = item; onOpen(item) }
+                WordRow(item.word, item.phonetic, item.meaning, item.dateKey,
+                    deleteEnabled = !deleting,
+                    onDelete = { allDates = false; deleteTarget = item }
+                ) { selected = item; onOpen(item) }
             }
         }
+    }
+    deleteTarget?.let { row ->
+        val occurrences = rows.count { it.word == row.word }
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("删除 ${row.word}？") },
+            text = {
+                Column {
+                    Text(if (allDates) "删除这个词在所有日期下的 $occurrences 条收藏及对应复习记录。"
+                        else if (occurrences == 1) "删除 ${row.dateKey} 的这条收藏、已保存释义及该词的复习记录。"
+                        else "删除 ${row.dateKey} 的这条收藏及对应复习任务。其他日期的同名单词保留。")
+                    if (occurrences > 1) Row(verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().clickable { allDates = !allDates }) {
+                        Checkbox(checked = allDates, onCheckedChange = { allDates = it })
+                        Text("同时删除所有日期的这个词")
+                    }
+                }
+            },
+            confirmButton = { TextButton(enabled = !deleting, onClick = {
+                deleteTarget = null
+                selected = null
+                onDelete(row, allDates)
+            }) { Text("删除", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("取消") } }
+        )
     }
     selected?.let { row ->
         WordDefinitionDialog(row.word, row.phonetic, row.meaning, row.example, row.dateKey) { selected = null }
@@ -237,7 +280,7 @@ private fun WordbookScreen(modifier: Modifier, rows: List<WordbookRow>, onOpen: 
 }
 
 @Composable
-private fun WordRow(word: String, phonetic: String, meaning: String, date: String, onClick: () -> Unit) {
+private fun WordRow(word: String, phonetic: String, meaning: String, date: String, deleteEnabled: Boolean, onDelete: () -> Unit, onClick: () -> Unit) {
     Surface(
         color = Color.White,
         shape = RoundedCornerShape(8.dp),
@@ -252,6 +295,9 @@ private fun WordRow(word: String, phonetic: String, meaning: String, date: Strin
                 if (meaning.isNotBlank()) Text(meaning.lineSequence().first(), color = Muted, fontSize = 13.sp, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
             }
             Text(date.takeLast(5), color = Muted, fontSize = 12.sp)
+            IconButton(onClick = onDelete, enabled = deleteEnabled) {
+                Icon(Icons.Filled.DeleteOutline, contentDescription = "删除 $word 在 $date 的记录", tint = Muted)
+            }
         }
     }
 }

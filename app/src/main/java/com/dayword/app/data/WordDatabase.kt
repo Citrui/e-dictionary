@@ -122,6 +122,30 @@ data class DueWordRow(
 
 @Dao
 interface WordDao {
+    @Query("DELETE FROM word_days WHERE word = :word AND (:allDates OR dateKey = :dateKey)")
+    suspend fun deleteWordDays(word: String, dateKey: String, allDates: Boolean): Int
+
+    @Query("DELETE FROM daily_tasks WHERE word = :word AND (:allDates OR sourceDate = :dateKey)")
+    suspend fun deleteWordTasks(word: String, dateKey: String, allDates: Boolean)
+
+    @Query("DELETE FROM dictionary_cache WHERE word = :word")
+    suspend fun deleteSavedWord(word: String)
+
+    @Query("DELETE FROM saved_sources WHERE word = :word")
+    suspend fun deleteSavedSources(word: String)
+
+    @Query("DELETE FROM review_state WHERE word = :word")
+    suspend fun deleteReviewState(word: String)
+
+    @Query("DELETE FROM review_log WHERE word = :word")
+    suspend fun deleteReviewLogs(word: String)
+
+    @Query("DELETE FROM saved_styles WHERE dictionaryId NOT IN (SELECT sourceId FROM saved_sources)")
+    suspend fun deleteUnusedStyles()
+
+    @Query("DELETE FROM archive_cursor WHERE NOT EXISTS (SELECT 1 FROM word_days)")
+    suspend fun resetEmptyArchiveCursor()
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveSources(sources: List<SavedSource>)
 

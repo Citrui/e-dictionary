@@ -62,3 +62,29 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dictionary-test-reports
+          path: |
+            dictionary-core/build/test-results/test/
+            app/build/test-results/testDebugUnitTest/
+          if-no-files-found: warn
+
+      - name: Build parallel install APK
+        env:
+          ANDROID_SIGNING_PASSWORD: ${{ secrets.ANDROID_SIGNING_PASSWORD }}
+        run: gradle --no-daemon :app:assembleDebug -PparallelInstall=true
+
+      - name: Verify parallel APK
+        run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk'
+
+      - name: Upload parallel install APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: dayword-offline-parallel-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14

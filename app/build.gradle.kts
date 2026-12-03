@@ -16,6 +16,12 @@ android {
 
     defaultConfig {
         applicationId = "com.dayword.app"
+        if (providers.gradleProperty("parallelInstall").orNull == "true") {
+            applicationIdSuffix = ".offline"
+            resValue("string", "app_name", "日词·离线")
+        } else {
+            resValue("string", "app_name", "日词")
+        }
         minSdk = 26
         targetSdk = 35
         versionCode = 4
@@ -24,6 +30,11 @@ android {
 
     val stableKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
     val stableSigningPassword = System.getenv("ANDROID_SIGNING_PASSWORD")
+    if (System.getenv("CI") == "true") {
+        require(!stableKeystorePath.isNullOrBlank() && !stableSigningPassword.isNullOrBlank()) {
+            "CI must use the persistent signing key; refusing a random debug signature."
+        }
+    }
     if (!stableKeystorePath.isNullOrBlank() && !stableSigningPassword.isNullOrBlank()) {
         signingConfigs {
             create("stable") {
@@ -40,7 +51,10 @@ android {
     }
 
     buildFeatures { compose = true }
-    testOptions { unitTests.isIncludeAndroidResources = true }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all { it.testLogging { events("passed", "failed", "skipped") } }
+    }
 }
 
 dependencies {

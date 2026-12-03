@@ -106,6 +106,7 @@ internal fun LookupScreen(
     onClearMessage: () -> Unit
 ) {
     var query by rememberSaveable { mutableStateOf("") }
+    var plainText by remember(state.query) { mutableStateOf(false) }
     var selectedId by remember(state.query, state.localResults.map { it.dictionaryId }) { mutableStateOf(state.localResults.firstOrNull()?.dictionaryId) }
     LaunchedEffect(state.query) { if (state.query.isNotBlank()) query = state.query }
     val context = LocalContext.current
@@ -161,7 +162,9 @@ internal fun LookupScreen(
                 selectedWord?.let { word -> Button(onClick = { onAdd(word) }, modifier = Modifier.fillMaxWidth()) { Text("加入今天的单词本") } }
             }
             if (local != null) {
-                item(key = "local-${state.query}-${local.dictionaryId}") { DictionaryHtml(local, library, onSearch) }
+                item { TextButton(onClick = { plainText = !plainText }) { Text(if (plainText) "查看词典排版" else "查看文字版") } }
+                if (plainText) item { Text(local.text, lineHeight = 25.sp) }
+                else item(key = "local-${state.query}-${local.dictionaryId}") { DictionaryHtml(local, library, onSearch) }
             } else {
                 if (state.loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("正在获取网络释义…") }
                 state.error?.let { item { Text(it, style = MaterialTheme.typography.bodySmall) } }
@@ -205,14 +208,19 @@ private fun DictionaryHtml(definition: LocalDefinition, library: DictionaryLibra
                     val uri = request.url
                     if (uri.scheme == "https" && uri.host == "dictionary.local") {
                         val file = runCatching { library.resource(definition.dictionaryId, uri.path.orEmpty()) }.getOrNull()
-                        if (file != null) return runCatching { WebResourceResponse(library.mime(file), null, file.inputStream()) }.getOrElse { emptyResponse() }
+                        if (file != null) return runCatching {
+                            if (file.extension.equals("css", true)) {
+                                val css = file.readText().replace("xhtml\\:", "")
+                                WebResourceResponse("text/css", "UTF-8", ByteArrayInputStream(css.toByteArray()))
+                            } else WebResourceResponse(library.mime(file), null, file.inputStream())
+                        }.getOrElse { emptyResponse() }
                     }
                     return emptyResponse()
                 }
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     val uri = request.url
-                    if (uri.scheme == "entry") {
-                        val word = Uri.decode(uri.toString().removePrefix("entry://").substringBefore('#')).trim()
+                    if (uri.scheme in setOf("entry", "d", "bword")) {
+                        val word = Uri.decode(uri.encodedSchemeSpecificPart.orEmpty().removePrefix("//").substringBefore('#')).trim()
                         if (word.isNotEmpty()) lookup(word)
                     } else if (uri.host == "dictionary.local" && uri.fragment != null) return false
                     return true

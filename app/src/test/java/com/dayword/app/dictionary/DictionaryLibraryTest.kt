@@ -54,6 +54,25 @@ class DictionaryLibraryTest {
         assertEquals("苹果", library.lookup("apple").single().text)
     }
 
+    @Test fun existingWordbookSurvivesSchemaUpgrade() = runBlocking {
+        context.deleteDatabase("dayword.db")
+        context.openOrCreateDatabase("dayword.db", 0, null).use { db ->
+            db.execSQL("CREATE TABLE dictionary_cache (word TEXT NOT NULL PRIMARY KEY, phonetic TEXT NOT NULL, meaning TEXT NOT NULL, example TEXT NOT NULL, audioUrl TEXT NOT NULL)")
+            db.execSQL("CREATE TABLE word_days (word TEXT NOT NULL, dateKey TEXT NOT NULL, addedAt INTEGER NOT NULL, PRIMARY KEY(word,dateKey))")
+            db.execSQL("CREATE TABLE review_state (word TEXT NOT NULL PRIMARY KEY, nextReviewAt INTEGER NOT NULL, reviewCount INTEGER NOT NULL, intervalDays INTEGER NOT NULL, lastReviewedAt INTEGER)")
+            db.execSQL("CREATE TABLE review_log (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, word TEXT NOT NULL, reviewedAt INTEGER NOT NULL, grade TEXT NOT NULL)")
+            db.execSQL("INSERT INTO dictionary_cache VALUES ('apple','','A fruit','example','')")
+            db.execSQL("INSERT INTO word_days VALUES ('apple','2026-12-01',1)")
+            db.version = 1
+        }
+        val db = WordDatabase.get(context)
+        try {
+            assertEquals("A fruit", db.wordDao().cachedWord("apple")!!.meaning)
+            assertEquals("A fruit", db.wordDao().cachedNetwork("apple")!!.meaning)
+            assertEquals("apple", db.wordDao().wordsForDate("2026-12-01").single().word)
+        } finally { db.close(); context.deleteDatabase("dayword.db") }
+    }
+
     @Test fun networkCacheAndSavedLocalDefinitionRemainIndependent() = runBlocking {
         val database = Room.inMemoryDatabaseBuilder(context, WordDatabase::class.java).allowMainThreadQueries().build()
         try {

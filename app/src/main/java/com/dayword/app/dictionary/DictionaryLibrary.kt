@@ -146,6 +146,7 @@ class DictionaryLibrary(private val context: Context) {
 
     fun displayHtml(definition: LocalDefinition): String {
         val document = Jsoup.parse(definition.html)
+        document.allElements.filter { it.tagName().startsWith("xhtml:") }.forEach { it.tagName(it.tagName().removePrefix("xhtml:")) }
         document.select("script,iframe,object,embed,form,base,meta[http-equiv]").remove()
         document.allElements.forEach { element ->
             element.attributes().asList().filter { it.key.startsWith("on", true) }.forEach { element.removeAttr(it.key) }

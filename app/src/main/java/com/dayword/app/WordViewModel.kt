@@ -10,7 +10,9 @@ import com.dayword.app.data.Grade
 import com.dayword.app.data.WordDatabase
 import com.dayword.app.data.WordRepository
 import com.dayword.app.data.WordbookRow
-import com.dayword.app.data.DueWordRow
+import com.dayword.app.data.DailyTaskRow
+import com.dayword.app.data.TaskBucket
+import com.dayword.app.data.TodayPlan
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,17 +31,17 @@ data class SearchState(
 )
 
 class WordViewModel(application: Application) : AndroidViewModel(application) {
-    private val repository = WordRepository(WordDatabase.get(application).wordDao())
+    private val repository = WordRepository(WordDatabase.get(application))
 
     val wordbook: StateFlow<List<WordbookRow>> = repository.wordbook.stateIn(
-        viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList()
-    )
-    val dueWords: StateFlow<List<DueWordRow>> = repository.dueWords.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList()
     )
     val reviewCount = repository.reviewCount.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5_000), 0
     )
+
+    private val _todayPlan = MutableStateFlow<TodayPlan?>(null)
+    val todayPlan: StateFlow<TodayPlan?> = _todayPlan.asStateFlow()
 
     private val _search = MutableStateFlow(SearchState())
     val search: StateFlow<SearchState> = _search.asStateFlow()
@@ -47,6 +49,14 @@ class WordViewModel(application: Application) : AndroidViewModel(application) {
     val saveMessage: StateFlow<String?> = _saveMessage.asStateFlow()
     private var currentEntry: DictionaryEntry? = null
     private var searchJob: Job? = null
+
+    init { refreshTodayPlan() }
+
+    fun refreshTodayPlan() {
+        viewModelScope.launch {
+            _todayPlan.value = withContext(Dispatchers.IO) { repository.todayPlan() }
+        }
+    }
 
     fun search(query: String) {
         val term = query.trim()
@@ -101,11 +111,32 @@ class WordViewModel(application: Application) : AndroidViewModel(application) {
             )
             val date = withContext(Dispatchers.IO) { repository.save(entry) }
             _saveMessage.value = "已加入 $date 的单词本"
+            refreshTodayPlan()
         }
     }
 
-    fun markReviewed(word: String, grade: Grade) {
-        viewModelScope.launch { withContext(Dispatchers.IO) { repository.grade(word, grade) } }
+    fun markRemembered(bucket: TaskBucket, task: DailyTaskRow) {
+        val studyDate = _todayPlan.value?.studyDate ?: return
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { repository.markRemembered(studyDate, bucket, task) }
+            refreshTodayPlan()
+        }
+    }
+
+    fun markMissed(bucket: TaskBucket, task: DailyTaskRow, round: Int) {
+        val studyDate = _todayPlan.value?.studyDate ?: return
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { repository.markMissed(studyDate, bucket, task, round) }
+            refreshTodayPlan()
+        }
+    }
+
+    fun advanceRound(bucket: TaskBucket) {
+        val studyDate = _todayPlan.value?.studyDate ?: return
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { repository.advanceRound(studyDate, bucket) }
+            refreshTodayPlan()
+        }
     }
 
     fun clearSaveMessage() { _saveMessage.value = null }

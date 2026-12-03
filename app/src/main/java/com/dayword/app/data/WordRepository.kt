@@ -1,6 +1,8 @@
 package com.dayword.app.data
 
+import androidx.room.withTransaction
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -9,7 +11,9 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 
-class WordRepository(private val dao: WordDao) {
+class WordRepository(private val database: WordDatabase) {
+    private val dao = database.wordDao()
+
     val wordbook = dao.observeWordbook()
     @OptIn(ExperimentalCoroutinesApi::class)
     val dueWords = flow {
@@ -45,6 +49,122 @@ class WordRepository(private val dao: WordDao) {
         return dateKey
     }
 
+    suspend fun todayPlan(): TodayPlan {
+        val today = LocalDate.now(ZoneId.systemDefault())
+        val studyDate = today.toString()
+
+        database.withTransaction {
+            if (dao.dailyPlan(studyDate) == null) createTodayPlan(today)
+        }
+
+        val plan = dao.dailyPlan(studyDate) ?: DailyPlanEntity(studyDate)
+        val memorize = dao.dailyTasks(studyDate, TaskBucket.MEMORIZE.id)
+        val recentAll = dao.dailyTasks(studyDate, TaskBucket.RECENT.id)
+        val cycleAll = dao.dailyTasks(studyDate, TaskBucket.CYCLE.id)
+        return TodayPlan(
+            studyDate = studyDate,
+            memorize = memorize,
+            recent = TaskGroup(
+                bucket = TaskBucket.RECENT,
+                round = plan.recentRound,
+                tasks = recentAll.filter { !it.known && it.lastMissedRound < plan.recentRound },
+                unremembered = recentAll.count { !it.known },
+                total = recentAll.size
+            ),
+            cycle = TaskGroup(
+                bucket = TaskBucket.CYCLE,
+                round = plan.cycleRound,
+                tasks = cycleAll.filter { !it.known && it.lastMissedRound < plan.cycleRound },
+                unremembered = cycleAll.count { !it.known },
+                total = cycleAll.size
+            ),
+            cycleStartDate = plan.cycleStartDate,
+            cycleEndDate = plan.cycleEndDate
+        )
+    }
+
+    private suspend fun createTodayPlan(today: LocalDate) {
+        val studyDate = today.toString()
+        val yesterday = today.minusDays(1).toString()
+        val recentStart = today.minusDays(6).toString()
+        val recentEnd = today.minusDays(2).toString()
+        val archiveEnd = today.minusDays(7)
+        val oldest = dao.oldestWordDate()?.let(::parseDate)
+
+        val taskRows = mutableListOf<DailyTaskEntity>()
+        taskRows += taskEntities(studyDate, TaskBucket.MEMORIZE, dao.wordsForDate(yesterday))
+        taskRows += taskEntities(studyDate, TaskBucket.RECENT, dao.wordsForDateRange(recentStart, recentEnd))
+
+        var cycleStart: LocalDate? = null
+        var cycleEnd: LocalDate? = null
+        if (oldest != null && !oldest.isAfter(archiveEnd)) {
+            val newest = dao.newestWordDate()?.let(::parseDate)
+            val savedCursor = dao.archiveCursor()?.nextDate?.let(::parseDate)
+            val cursor = when {
+                savedCursor == null || savedCursor.isBefore(oldest) -> oldest
+                else -> savedCursor
+            }
+            val effectiveCursor = if (cursor.isAfter(archiveEnd) && newest != null && !newest.isAfter(archiveEnd)) {
+                oldest
+            } else cursor
+
+            if (!effectiveCursor.isAfter(archiveEnd)) {
+                val end = minOf(effectiveCursor.plusDays(4), archiveEnd)
+                val fullWindowReady = !end.isBefore(effectiveCursor.plusDays(4))
+                val allWordsAreArchived = newest != null && !newest.isAfter(archiveEnd)
+                if (fullWindowReady || allWordsAreArchived) {
+                    cycleStart = effectiveCursor
+                    cycleEnd = end
+                    taskRows += taskEntities(
+                        studyDate,
+                        TaskBucket.CYCLE,
+                        dao.wordsForDateRange(effectiveCursor.toString(), end.toString())
+                    )
+
+                    val nextCursor = if (newest != null && !newest.isAfter(end)) oldest else end.plusDays(1)
+                    dao.saveArchiveCursor(ArchiveCursorEntity(nextDate = nextCursor.toString()))
+                }
+            }
+        }
+
+        dao.insertDailyPlan(
+            DailyPlanEntity(
+                studyDate = studyDate,
+                cycleStartDate = cycleStart?.toString(),
+                cycleEndDate = cycleEnd?.toString()
+            )
+        )
+        if (taskRows.isNotEmpty()) dao.insertDailyTasks(taskRows)
+    }
+
+    private fun taskEntities(studyDate: String, bucket: TaskBucket, words: List<WordDateRow>) =
+        words.distinctBy { it.word to it.sourceDate }.map {
+            DailyTaskEntity(
+                studyDate = studyDate,
+                bucket = bucket.id,
+                word = normalize(it.word),
+                sourceDate = it.sourceDate
+            )
+        }
+
+    suspend fun markRemembered(studyDate: String, bucket: TaskBucket, task: DailyTaskRow) {
+        dao.markTaskKnown(studyDate, bucket.id, task.word, task.sourceDate)
+        dao.addReviewLog(ReviewLog(word = task.word, reviewedAt = System.currentTimeMillis(), grade = "KNOWN"))
+    }
+
+    suspend fun markMissed(studyDate: String, bucket: TaskBucket, task: DailyTaskRow, round: Int) {
+        dao.markTaskMissed(studyDate, bucket.id, task.word, task.sourceDate, round)
+        dao.addReviewLog(ReviewLog(word = task.word, reviewedAt = System.currentTimeMillis(), grade = "MISSED"))
+    }
+
+    suspend fun advanceRound(studyDate: String, bucket: TaskBucket) {
+        when (bucket) {
+            TaskBucket.RECENT -> dao.nextRecentRound(studyDate)
+            TaskBucket.CYCLE -> dao.nextCycleRound(studyDate)
+            TaskBucket.MEMORIZE -> Unit
+        }
+    }
+
     suspend fun grade(word: String, grade: Grade) {
         val now = System.currentTimeMillis()
         val delay = when (grade) {
@@ -63,7 +183,31 @@ class WordRepository(private val dao: WordDao) {
         dao.addReviewLog(ReviewLog(word = word, reviewedAt = now, grade = grade.name))
     }
 
+    private fun parseDate(value: String): LocalDate = LocalDate.parse(value, DateTimeFormatter.ISO_LOCAL_DATE)
     private fun normalize(word: String) = word.trim().lowercase(Locale.ROOT)
 }
 
 enum class Grade { AGAIN, HARD, GOOD, EASY }
+
+enum class TaskBucket(val id: String, val title: String) {
+    MEMORIZE("memorize", "昨日背诵"),
+    RECENT("recent", "前五天复习"),
+    CYCLE("cycle", "历史轮训")
+}
+
+data class TaskGroup(
+    val bucket: TaskBucket,
+    val round: Int,
+    val tasks: List<DailyTaskRow>,
+    val unremembered: Int,
+    val total: Int
+)
+
+data class TodayPlan(
+    val studyDate: String,
+    val memorize: List<DailyTaskRow>,
+    val recent: TaskGroup,
+    val cycle: TaskGroup,
+    val cycleStartDate: String?,
+    val cycleEndDate: String?
+)

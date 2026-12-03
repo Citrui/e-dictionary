@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "Dayword"
 include(":app")
+include(":dictionary-core")

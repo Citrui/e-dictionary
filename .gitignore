@@ -4,3 +4,8 @@ local.properties
 *.iml
 .idea/
 .DS_Store
+dit/
+*.apk
+*.p12
+*.jks
+*.keystore

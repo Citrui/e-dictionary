@@ -48,7 +48,12 @@ jobs:
           echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/dayword-signing.p12" >> "$GITHUB_ENV"
 
       - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
+        env:
+          ANDROID_SIGNING_PASSWORD: ${{ secrets.ANDROID_SIGNING_PASSWORD }}
+        run: gradle --no-daemon :dictionary-core:test :app:testDebugUnitTest :app:assembleDebug
+
+      - name: Verify APK signature
+        run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk'
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4

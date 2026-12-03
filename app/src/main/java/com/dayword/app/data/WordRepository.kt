@@ -24,7 +24,8 @@ class WordRepository(private val database: WordDatabase) {
     }.flatMapLatest(dao::observeDueWords)
     val reviewCount = dao.observeReviewCount()
 
-    suspend fun cached(word: String): CachedWord? = dao.cachedWord(normalize(word))
+    suspend fun cached(word: String): CachedWord? = dao.cachedNetwork(normalize(word))
+    suspend fun suggest(prefix: String): List<String> = dao.suggestCached(normalize(prefix), normalize(prefix) + '\uffff')
 
     suspend fun cache(entry: DictionaryEntry): CachedWord {
         val cached = CachedWord(
@@ -34,19 +35,19 @@ class WordRepository(private val database: WordDatabase) {
             example = entry.examples().joinToString("\n"),
             audioUrl = entry.audioUrl()
         )
-        dao.cacheWord(cached)
+        dao.cacheNetwork(NetworkWord(cached.word, cached.phonetic, cached.meaning, cached.example, cached.audioUrl))
         return cached
     }
 
-    suspend fun save(entry: DictionaryEntry): String {
-        val word = normalize(entry.word)
-        cache(entry)
+    suspend fun save(cached: CachedWord): String = database.withTransaction {
+        val word = normalize(cached.word)
+        dao.cacheWord(cached.copy(word = word))
         val now = System.currentTimeMillis()
         val dateKey = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault())
             .toLocalDate().format(DateTimeFormatter.ISO_LOCAL_DATE)
         dao.addWordDay(WordDay(word, dateKey, now))
         dao.initializeReview(ReviewState(word, nextReviewAt = now))
-        return dateKey
+        dateKey
     }
 
     suspend fun todayPlan(): TodayPlan {

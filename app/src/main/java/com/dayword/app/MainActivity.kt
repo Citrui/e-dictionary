@@ -29,6 +29,11 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import com.dayword.app.dictionary.LibraryViewModel
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
@@ -108,13 +113,15 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class AppTab(val title: String) {
-    LOOKUP("查词"), BOOK("单词本"), REVIEW("今日任务"), PROGRESS("进度")
+    LOOKUP("查词"), BOOK("单词本"), REVIEW("今日任务"), PROGRESS("进度"), SETTINGS("设置")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DaywordApp(vm: WordViewModel) {
     var selectedTab by remember { mutableStateOf(AppTab.LOOKUP) }
+    val libraryVm: LibraryViewModel = viewModel()
+    val suggestions by vm.suggestions.collectAsState()
     val books by vm.wordbook.collectAsState()
     val search by vm.search.collectAsState()
     val saveMessage by vm.saveMessage.collectAsState()
@@ -148,6 +155,7 @@ private fun DaywordApp(vm: WordViewModel) {
                         AppTab.BOOK -> Icons.Filled.LibraryBooks
                         AppTab.REVIEW -> Icons.Filled.Refresh
                         AppTab.PROGRESS -> Icons.Filled.BarChart
+                        AppTab.SETTINGS -> Icons.Filled.Settings
                     }
                     NavigationBarItem(
                         selected = selectedTab == tab,
@@ -165,7 +173,10 @@ private fun DaywordApp(vm: WordViewModel) {
                 state = search,
                 saveMessage = saveMessage,
                 onSearch = vm::search,
-                onAdd = vm::addCurrentWord,
+                suggestions = suggestions,
+                onSuggest = vm::suggest,
+                library = libraryVm.library,
+                onAdd = vm::addWord,
                 onClearMessage = vm::clearSaveMessage
             )
             AppTab.BOOK -> WordbookScreen(
@@ -184,95 +195,8 @@ private fun DaywordApp(vm: WordViewModel) {
                     onNextRound = vm::advanceRound
                 )
             }
+            AppTab.SETTINGS -> DictionarySettingsScreen(Modifier.padding(padding), libraryVm)
             AppTab.PROGRESS -> ProgressScreen(Modifier.padding(padding), books, plan, reviewCount)
-        }
-    }
-}
-
-@Composable
-private fun LookupScreen(
-    modifier: Modifier,
-    state: SearchState,
-    saveMessage: String?,
-    onSearch: (String) -> Unit,
-    onAdd: () -> Unit,
-    onClearMessage: () -> Unit
-) {
-    var query by remember { mutableStateOf("") }
-    val context = LocalContext.current
-    val tts = remember { TextToSpeech(context) { } }
-    DisposableEffect(tts) { onDispose { tts.shutdown() } }
-
-    Column(modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp)) {
-        Text("查一查，收进今天", color = Muted, fontSize = 14.sp)
-        Spacer(Modifier.height(12.dp))
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            shape = RoundedCornerShape(10.dp),
-            placeholder = { Text("输入英文单词") },
-            trailingIcon = {
-                IconButton(onClick = { onSearch(query) }, enabled = !state.loading) {
-                    Icon(Icons.Filled.Search, contentDescription = "查词")
-                }
-            },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { onSearch(query) })
-        )
-        Spacer(Modifier.height(16.dp))
-
-        if (state.loading) Text("正在查词…", color = Muted, modifier = Modifier.padding(vertical = 12.dp))
-        state.error?.let {
-            Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(vertical = 8.dp))
-        }
-        saveMessage?.let {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.CheckCircle, null, tint = Green, modifier = Modifier.size(18.dp))
-                Text(it, color = Green, modifier = Modifier.weight(1f).padding(start = 8.dp))
-                TextButton(onClick = onClearMessage) { Text("知道了") }
-            }
-        }
-        state.result?.let { word ->
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(8.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White)
-            ) {
-                Column(Modifier.padding(18.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(word.word, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Ink)
-                            if (word.phonetic.isNotBlank()) Text(word.phonetic, color = Muted, modifier = Modifier.padding(top = 3.dp))
-                        }
-                        IconButton(onClick = {
-                            tts.language = Locale.US
-                            tts.speak(word.word, TextToSpeech.QUEUE_FLUSH, null, "dayword-${word.word}")
-                        }) { Icon(Icons.Filled.VolumeUp, contentDescription = "播放发音", tint = Green) }
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    Text("释义", fontWeight = FontWeight.SemiBold, color = Ink)
-                    word.meaning.lines().filter(String::isNotBlank).forEachIndexed { index, meaning ->
-                        Text("${index + 1}. $meaning", modifier = Modifier.padding(top = 8.dp), color = Ink, lineHeight = 23.sp)
-                    }
-                    if (word.example.isNotBlank()) {
-                        Spacer(Modifier.height(14.dp))
-                        Text("例句", fontWeight = FontWeight.SemiBold, color = Ink)
-                        Text(word.example, color = Muted, modifier = Modifier.padding(top = 6.dp), lineHeight = 22.sp)
-                    }
-                    Spacer(Modifier.height(18.dp))
-                    Button(
-                        onClick = onAdd,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(vertical = 13.dp)
-                    ) {
-                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text("加入今天的单词本", modifier = Modifier.padding(start = 8.dp))
-                    }
-                }
-            }
         }
     }
 }
@@ -538,7 +462,7 @@ private fun WordDefinitionDialog(word: String, phonetic: String, meaning: String
             }
         },
         text = {
-            Column {
+            Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) {
                 Text("加入日期：${dateLabel(date)}", color = Muted, fontSize = 12.sp)
                 Spacer(Modifier.height(12.dp))
                 Text("释义", fontWeight = FontWeight.SemiBold)

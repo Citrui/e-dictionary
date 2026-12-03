@@ -1,6 +1,12 @@
 package com.dayword.app
 
 import android.app.Application
+import com.dayword.app.dictionary.DictionaryLibrary
+import com.dayword.app.dictionary.LocalDefinition
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.update
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dayword.app.data.CachedWord
@@ -27,7 +33,12 @@ import retrofit2.HttpException
 data class SearchState(
     val result: CachedWord? = null,
     val loading: Boolean = false,
-    val error: String? = null
+    val error: String? = null,
+    val query: String = "",
+    val localResults: List<LocalDefinition> = emptyList(),
+    val localLoading: Boolean = false,
+    val localError: String? = null,
+    val fromCache: Boolean = false
 )
 
 class WordViewModel(application: Application) : AndroidViewModel(application) {
@@ -47,7 +58,10 @@ class WordViewModel(application: Application) : AndroidViewModel(application) {
     val search: StateFlow<SearchState> = _search.asStateFlow()
     private val _saveMessage = MutableStateFlow<String?>(null)
     val saveMessage: StateFlow<String?> = _saveMessage.asStateFlow()
-    private var currentEntry: DictionaryEntry? = null
+    private val library = DictionaryLibrary(application)
+    private val _suggestions = MutableStateFlow<List<String>>(emptyList())
+    val suggestions = _suggestions.asStateFlow()
+    private var suggestionJob: Job? = null
     private var searchJob: Job? = null
 
     init { refreshTodayPlan() }
@@ -58,60 +72,70 @@ class WordViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun search(query: String) {
-        val term = query.trim()
-        if (term.isEmpty()) {
-            _search.value = SearchState(error = "请输入要查的英文单词")
-            return
-        }
-        if (!term.matches(Regex("[\\p{L}][\\p{L}'-]*"))) {
-            _search.value = SearchState(error = "请输入一个英文单词")
-            return
-        }
-
-        searchJob?.cancel()
-        searchJob = viewModelScope.launch {
-            _search.value = SearchState(loading = true)
-            currentEntry = null
+    fun suggest(prefix: String) {
+        suggestionJob?.cancel()
+        _suggestions.value = emptyList()
+        if (prefix.isBlank()) return
+        suggestionJob = viewModelScope.launch {
+            delay(150)
             try {
-                val local = withContext(Dispatchers.IO) { repository.cached(term) }
-                if (local != null) {
-                    _search.value = SearchState(result = local)
-                    return@launch
+                val items = withContext(Dispatchers.IO) {
+                    (library.suggest(prefix) + repository.suggest(prefix)).distinctBy { it.lowercase() }.take(12)
                 }
-                val entry = withContext(Dispatchers.IO) {
-                    DictionaryClient.service.lookup(term).firstOrNull()
+                _suggestions.value = items
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { _suggestions.value = emptyList() }
+        }
+    }
+
+    fun search(query: String) {
+        searchJob?.cancel()
+        suggestionJob?.cancel()
+        _suggestions.value = emptyList()
+        _saveMessage.value = null
+        val term = query.trim()
+        if (term.isEmpty() || term.length > 128) {
+            _search.value = SearchState(error = "请输入 1–128 个字符的单词或短语")
+            return
+        }
+        _search.value = SearchState(query = term, loading = true, localLoading = true)
+        searchJob = viewModelScope.launch {
+            coroutineScope {
+                launch {
+                    try {
+                        val local = withContext(Dispatchers.IO) { library.lookup(term) }
+                        _search.update { it.copy(localResults = local, localLoading = false) }
+                    } catch (e: CancellationException) { throw e }
+                    catch (e: Exception) { _search.update { it.copy(localLoading = false, localError = e.message ?: "本地词典读取失败") } }
                 }
-                if (entry == null || entry.definitions().isEmpty()) {
-                    _search.value = SearchState(error = "没有找到这个单词的释义")
-                } else {
-                    currentEntry = entry
-                    val cached = withContext(Dispatchers.IO) { repository.cache(entry) }
-                    _search.value = SearchState(result = cached)
+                launch {
+                    try {
+                        val cache = withContext(Dispatchers.IO) { repository.cached(term) }
+                        if (cache != null) _search.update { it.copy(result = cache, fromCache = true) }
+                        val entry = DictionaryClient.service.lookup(term).firstOrNull()
+                        if (entry == null || entry.definitions().isEmpty()) {
+                            _search.update { it.copy(loading = false, error = "网络词典未找到释义") }
+                        } else {
+                            val network = withContext(Dispatchers.IO) { repository.cache(entry.copy(word = term)) }
+                            _search.update { it.copy(result = network, fromCache = false, loading = false) }
+                        }
+                    } catch (e: CancellationException) { throw e }
+                    catch (e: Exception) {
+                        _search.update { it.copy(loading = false, error = if (e is HttpException && e.code() == 404) "网络词典未收录" else "网络释义暂不可用；本地词典和已缓存释义仍可查看") }
+                    }
                 }
-            } catch (error: HttpException) {
-                _search.value = SearchState(
-                    error = if (error.code() == 404) "没有找到这个单词" else "词典服务暂时不可用"
-                )
-            } catch (_: Exception) {
-                _search.value = SearchState(error = "查询失败，请检查网络后重试")
             }
         }
     }
 
-    fun addCurrentWord() {
-        val result = _search.value.result ?: return
+    fun addWord(word: CachedWord) {
         viewModelScope.launch {
-            val entry = currentEntry ?: DictionaryEntry(
-                word = result.word,
-                phonetic = result.phonetic,
-                meanings = result.meaning.lines().map { line ->
-                    com.dayword.app.data.Meaning(definitions = listOf(com.dayword.app.data.Definition(line)))
-                }
-            )
-            val date = withContext(Dispatchers.IO) { repository.save(entry) }
-            _saveMessage.value = "已加入 $date 的单词本"
-            refreshTodayPlan()
+            try {
+                val date = withContext(Dispatchers.IO) { repository.save(word) }
+                _saveMessage.value = "${word.word} 已加入 $date 的单词本"
+                refreshTodayPlan()
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { _saveMessage.value = "保存失败，请重试" }
         }
     }
 

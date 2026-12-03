@@ -18,8 +18,8 @@ android {
         applicationId = "com.dayword.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.2.1"
+        versionCode = 4
+        versionName = "0.3.0"
     }
 
     val stableKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
@@ -40,9 +40,14 @@ android {
     }
 
     buildFeatures { compose = true }
+    testOptions { unitTests.isIncludeAndroidResources = true }
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    implementation(project(":dictionary-core"))
+    implementation("org.jsoup:jsoup:1.18.3")
     val composeBom = platform("androidx.compose:compose-bom:2025.03.00")
     implementation(composeBom)
     androidTestImplementation(composeBom)

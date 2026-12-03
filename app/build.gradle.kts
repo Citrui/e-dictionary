@@ -9,6 +9,11 @@ android {
     namespace = "com.dayword.app"
     compileSdk = 35
 
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
     defaultConfig {
         applicationId = "com.dayword.app"
         minSdk = 26

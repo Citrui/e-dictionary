@@ -22,6 +22,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.SnackbarHost
@@ -66,6 +68,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -221,6 +224,7 @@ private fun WordbookScreen(modifier: Modifier, rows: List<WordbookRow>, deleting
     var deleteTarget by remember { mutableStateOf<WordbookRow?>(null) }
     var allDates by remember { mutableStateOf(false) }
     var deletionDate by remember { mutableStateOf<String?>(null) }
+    var expandedDates by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     LaunchedEffect(rows.map { it.dateKey }.toSet()) {
         if (rows.none { it.dateKey == deletionDate }) deletionDate = null
     }
@@ -228,7 +232,7 @@ private fun WordbookScreen(modifier: Modifier, rows: List<WordbookRow>, deleting
         EmptyState(modifier, "还没有单词", "查到单词后，点“加入今天的单词本”")
         return
     }
-    val grouped = rows.groupBy { it.dateKey }
+    val grouped = rows.groupBy { it.dateKey }.toSortedMap(reverseOrder())
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
@@ -240,17 +244,31 @@ private fun WordbookScreen(modifier: Modifier, rows: List<WordbookRow>, deleting
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Filled.CalendarMonth, contentDescription = null, tint = Green, modifier = Modifier.size(18.dp))
-                    Text(dateLabel(date), fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(start = 8.dp))
-                    Text("${entries.size} 词", color = Muted, fontSize = 13.sp)
+                    val expanded = date in expandedDates
+                    Row(
+                        Modifier.weight(1f).clickable(onClickLabel = if (expanded) "收起当天单词" else "展开当天单词") {
+                            expandedDates = ArrayList(if (expanded) expandedDates - date else expandedDates + date)
+                            if (expanded && deletionDate == date) deletionDate = null
+                        }.padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Filled.CalendarMonth, contentDescription = null, tint = Green, modifier = Modifier.size(18.dp))
+                        Text(dateLabel(date), fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(start = 8.dp))
+                        Text("${entries.size} 词", color = Muted, fontSize = 13.sp)
+                        Icon(if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                            contentDescription = if (expanded) "已展开" else "已收起", tint = Muted)
+                    }
                     TextButton(
-                        onClick = { deletionDate = if (deletionDate == date) null else date },
+                        onClick = {
+                            deletionDate = if (deletionDate == date) null else date
+                            if (deletionDate == date && date !in expandedDates) expandedDates = ArrayList(expandedDates + date)
+                        },
                         enabled = !deleting,
                         contentPadding = PaddingValues(horizontal = 10.dp)
                     ) { Text(if (deletionDate == date) "完成" else "删除") }
                 }
             }
-            items(entries, key = { "${it.word}-${it.dateKey}" }) { item ->
+            if (date in expandedDates) items(entries, key = { "${it.word}-${it.dateKey}" }) { item ->
                 WordRow(item.word, item.phonetic, item.meaning, item.dateKey,
                     showDelete = deletionDate == date,
                     deleteEnabled = !deleting,

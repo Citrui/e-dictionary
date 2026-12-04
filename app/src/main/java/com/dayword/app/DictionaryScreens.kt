@@ -200,8 +200,9 @@ internal fun LookupScreen(
 }
 
 @Composable
-internal fun DictionaryHtml(definition: LocalDefinition, library: DictionaryLibrary, onLookup: (String) -> Unit, modifier: Modifier) {
+internal fun DictionaryHtml(definition: LocalDefinition, library: DictionaryLibrary, onLookup: (String) -> Unit, modifier: Modifier, onSourceSwipe: ((Int) -> Unit)? = null) {
     val lookup by rememberUpdatedState(onLookup)
+    val sourceSwipe by rememberUpdatedState(onSourceSwipe)
     var html by remember(definition) { mutableStateOf<String?>(null) }
     var failure by remember(definition) { mutableStateOf<String?>(null) }
     LaunchedEffect(definition) {
@@ -212,7 +213,8 @@ internal fun DictionaryHtml(definition: LocalDefinition, library: DictionaryLibr
     failure?.let { Text(it) }
     val body = html ?: return
     AndroidView(modifier = modifier, factory = { ctx ->
-        WebView(ctx).apply {
+        SwipeDictionaryWebView(ctx).apply {
+            this.onSourceSwipe = if (onSourceSwipe == null) null else { direction: Int -> sourceSwipe?.invoke(direction); Unit }
             isVerticalScrollBarEnabled = true
             setOnTouchListener { view, event ->
                 view.parent?.requestDisallowInterceptTouchEvent(event.actionMasked != android.view.MotionEvent.ACTION_UP && event.actionMasked != android.view.MotionEvent.ACTION_CANCEL)

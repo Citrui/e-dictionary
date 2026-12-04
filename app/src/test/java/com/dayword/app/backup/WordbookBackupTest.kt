@@ -55,6 +55,7 @@ class WordbookBackupTest {
             val payload = JSONObject(envelope.getString("payload")).put("schema", 3)
             payload.getJSONObject("tables").remove("saved_sources")
             payload.getJSONObject("tables").remove("saved_styles")
+            payload.getJSONObject("tables").remove("check_ins")
             val text = payload.toString()
             envelope.put("payload", text).put("sha256", MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) })
             WordbookBackup(target).restore(envelope.toString())

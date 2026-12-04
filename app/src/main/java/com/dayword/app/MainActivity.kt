@@ -141,6 +141,7 @@ private fun DaywordApp(vm: WordViewModel) {
     val saveMessage by vm.saveMessage.collectAsState()
     val plan by vm.todayPlan.collectAsState()
     val reviewCount by vm.reviewCount.collectAsState()
+    val checkIns by vm.checkIns.collectAsState()
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -209,11 +210,14 @@ private fun DaywordApp(vm: WordViewModel) {
                     plan = plan!!,
                     onRemembered = vm::markRemembered,
                     onMissed = vm::markMissed,
-                    onNextRound = vm::advanceRound
+                    onNextRound = vm::advanceRound,
+                    onCompleteMemorization = vm::completeMemorization,
+                    completingMemorization = vm.completingMemorization.collectAsState().value,
+                    memorizationMessage = vm.memorizationMessage.collectAsState().value
                 )
             }
             AppTab.SETTINGS -> DictionarySettingsScreen(Modifier.padding(padding), libraryVm, backupVm, vm::refreshTodayPlan)
-            AppTab.PROGRESS -> ProgressScreen(Modifier.padding(padding), books, plan, reviewCount)
+            AppTab.PROGRESS -> ProgressScreen(Modifier.padding(padding), books, plan, reviewCount, checkIns)
         }
     }
 }
@@ -329,7 +333,10 @@ private fun ReviewScreen(
     plan: TodayPlan,
     onRemembered: (TaskBucket, DailyTaskRow) -> Unit,
     onMissed: (TaskBucket, DailyTaskRow, Int) -> Unit,
-    onNextRound: (TaskBucket) -> Unit
+    onNextRound: (TaskBucket) -> Unit,
+    onCompleteMemorization: (String) -> Unit,
+    completingMemorization: Boolean,
+    memorizationMessage: String?
 ) {
     var activeBucket by remember { mutableStateOf<TaskBucket?>(null) }
     var detailTask by remember { mutableStateOf<DailyTaskRow?>(null) }
@@ -343,7 +350,7 @@ private fun ReviewScreen(
                 subtitle = "${dateLabel(LocalDate.parse(plan.studyDate).minusDays(1).toString())} · 点单词查看解释",
                 count = plan.memorize.size,
                 countLabel = "个新词",
-                action = "开始背诵",
+                action = if (plan.memorizationComplete) "背诵已完成 · 查看单词" else "开始背诵",
                 enabled = plan.memorize.isNotEmpty()
             ) { activeBucket = TaskBucket.MEMORIZE }
             val today = LocalDate.parse(plan.studyDate)
@@ -389,7 +396,11 @@ private fun ReviewScreen(
                 if (bucket != TaskBucket.MEMORIZE) onMissed(bucket, task, group?.round ?: 1)
                 detailTask = task
             },
-            onNextRound = { onNextRound(bucket) }
+            onNextRound = { onNextRound(bucket) },
+            memorizationComplete = plan.memorizationComplete,
+            completingMemorization = completingMemorization,
+            memorizationMessage = memorizationMessage,
+            onCompleteMemorization = { onCompleteMemorization(plan.studyDate) }
         )
     }
 
@@ -444,7 +455,11 @@ private fun TaskSessionScreen(
     onBack: () -> Unit,
     onRemembered: (DailyTaskRow) -> Unit,
     onOpen: (DailyTaskRow) -> Unit,
-    onNextRound: () -> Unit
+    onNextRound: () -> Unit,
+    memorizationComplete: Boolean,
+    completingMemorization: Boolean,
+    memorizationMessage: String?,
+    onCompleteMemorization: () -> Unit
 ) {
     Column(modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 10.dp)) {
         TextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = 0.dp)) {
@@ -457,7 +472,7 @@ private fun TaskSessionScreen(
             TaskBucket.CYCLE -> "单词复习 · 第 ${group?.round ?: 1} 轮"
         }
         Text(heading, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Ink)
-        val hint = if (bucket == TaskBucket.MEMORIZE) "单词不显示释义，点开单词查看详细解释。"
+        val hint = if (bucket == TaskBucket.MEMORIZE) "按添加时间排列；点词查看解释，背完后点击“完成背诵”。"
         else "单词不显示释义；点开表示没记住，左右划走表示记得。"
         Text(hint, color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp, bottom = 8.dp))
         if (bucket == TaskBucket.CYCLE && cycleStartDate != null && cycleEndDate != null) {
@@ -465,7 +480,15 @@ private fun TaskSessionScreen(
         }
 
         if (tasks.isNotEmpty()) {
-            Text("本轮剩余 ${tasks.size} 个", color = Green, fontSize = 13.sp, modifier = Modifier.padding(vertical = 5.dp))
+            if (bucket == TaskBucket.MEMORIZE) {
+                Button(onClick = onCompleteMemorization,
+                    enabled = !memorizationComplete && !completingMemorization,
+                    modifier = Modifier.fillMaxWidth()) {
+                    Text(if (memorizationComplete) "背诵已完成" else if (completingMemorization) "正在保存…" else "完成背诵")
+                }
+                memorizationMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+            Text(if (bucket == TaskBucket.MEMORIZE) "共 ${tasks.size} 个单词" else "本轮剩余 ${tasks.size} 个", color = Green, fontSize = 13.sp, modifier = Modifier.padding(vertical = 5.dp))
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 20.dp)) {
                 items(tasks, key = { "${bucket.id}-${it.word}-${it.sourceDate}" }) { task ->
                     SwipeWordRow(task, allowSwipe = bucket != TaskBucket.MEMORIZE, onRemembered = { onRemembered(task) }, onOpen = { onOpen(task) })
@@ -529,18 +552,20 @@ private fun WordDefinitionDialog(word: String, phonetic: String, meaning: String
 }
 
 @Composable
-private fun ProgressScreen(modifier: Modifier, rows: List<WordbookRow>, plan: TodayPlan?, reviewCount: Int) {
+private fun ProgressScreen(modifier: Modifier, rows: List<WordbookRow>, plan: TodayPlan?, reviewCount: Int, checkIns: List<com.dayword.app.data.CheckIn>) {
     val today = LocalDate.now().toString()
     val uniqueWords = rows.distinctBy { it.word }.size
     val todayCount = rows.count { it.dateKey == today }
     val upcomingReview = (plan?.recent?.unremembered ?: 0) + (plan?.cycle?.unremembered ?: 0)
-    Column(modifier.fillMaxSize().padding(20.dp)) {
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("学习概况", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Ink)
+        Spacer(Modifier.height(18.dp))
+        CheckInCalendar(checkIns, plan)
         Spacer(Modifier.height(18.dp))
         MetricRow("累计单词", "$uniqueWords", "${rows.size} 次学习记录")
         MetricRow("今日新增", "$todayCount", "按本地日期归档")
         MetricRow("待复习", "$upcomingReview", "含近期复习和历史轮训")
-        MetricRow("昨日待背诵", "${plan?.memorize?.size ?: 0}", "点开单词查看解释")
+        MetricRow("昨日待背诵", "${if (plan?.memorizationComplete == true) 0 else plan?.memorize?.size ?: 0}", if (plan?.memorizationComplete == true) "已手动确认完成背诵" else "按添加时间排列，背完手动确认")
         MetricRow("累计复习动作", "$reviewCount", "包含记住和待巩固记录")
     }
 }

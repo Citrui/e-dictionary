@@ -50,6 +50,9 @@ data class ChineseNetworkWord(
     val audioUrl: String
 )
 
+@Entity(tableName = "check_ins")
+data class CheckIn(@PrimaryKey val studyDate: String, val completedAt: Long)
+
 @Entity(tableName = "word_days", primaryKeys = ["word", "dateKey"])
 data class WordDay(
     val word: String,
@@ -230,6 +233,12 @@ interface WordDao {
     @Query("SELECT d.studyDate, d.bucket, d.word, d.sourceDate, c.phonetic, c.meaning, c.example, d.known, d.lastMissedRound FROM daily_tasks d JOIN dictionary_cache c ON c.word = d.word WHERE d.studyDate = :studyDate AND d.bucket = :bucket ORDER BY d.sourceDate, d.word")
     suspend fun dailyTasks(studyDate: String, bucket: String): List<DailyTaskRow>
 
+    @Query("SELECT d.studyDate, d.bucket, d.word, d.sourceDate, c.phonetic, c.meaning, c.example, d.known, d.lastMissedRound FROM daily_tasks d JOIN dictionary_cache c ON c.word = d.word LEFT JOIN word_days w ON w.word = d.word AND w.dateKey = d.sourceDate WHERE d.studyDate = :studyDate AND d.bucket = 'memorize' ORDER BY d.sourceDate, w.addedAt, d.word")
+    suspend fun memorizeTasks(studyDate: String): List<DailyTaskRow>
+
+    @Query("UPDATE daily_tasks SET known = 1 WHERE studyDate = :studyDate AND bucket = 'memorize'")
+    suspend fun completeMemorization(studyDate: String)
+
     @Query("UPDATE daily_tasks SET known = 1 WHERE studyDate = :studyDate AND bucket = :bucket AND word = :word AND sourceDate = :sourceDate")
     suspend fun markTaskKnown(studyDate: String, bucket: String, word: String, sourceDate: String)
 
@@ -251,6 +260,15 @@ interface WordDao {
     @Query("UPDATE review_state SET nextReviewAt = :nextReviewAt, reviewCount = reviewCount + 1, intervalDays = :intervalDays, lastReviewedAt = :reviewedAt WHERE word = :word")
     suspend fun updateReview(word: String, nextReviewAt: Long, intervalDays: Int, reviewedAt: Long)
 
+    @Query("SELECT * FROM check_ins ORDER BY studyDate DESC")
+    fun observeCheckIns(): Flow<List<CheckIn>>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun addCheckIn(checkIn: CheckIn)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM daily_tasks WHERE studyDate = :date AND bucket = 'memorize') AND EXISTS(SELECT 1 FROM daily_tasks WHERE studyDate = :date AND bucket IN ('recent', 'cycle')) AND NOT EXISTS(SELECT 1 FROM daily_tasks WHERE studyDate = :date AND bucket IN ('memorize', 'recent', 'cycle') AND known = 0)")
+    suspend fun eligibleForCheckIn(date: String): Boolean
+
     @Query("SELECT COUNT(*) FROM review_log")
     fun observeReviewCount(): Flow<Int>
 
@@ -266,9 +284,9 @@ data class WordDateRow(val word: String, val sourceDate: String)
 @Database(
     entities = [
         CachedWord::class, WordDay::class, ReviewState::class, ReviewLog::class,
-        DailyPlanEntity::class, DailyTaskEntity::class, ArchiveCursorEntity::class, NetworkWord::class, ChineseNetworkWord::class, SavedSource::class, SavedStyle::class
+        DailyPlanEntity::class, DailyTaskEntity::class, ArchiveCursorEntity::class, NetworkWord::class, ChineseNetworkWord::class, SavedSource::class, SavedStyle::class, CheckIn::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class WordDatabase : RoomDatabase() {
@@ -314,12 +332,18 @@ abstract class WordDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `check_ins` (`studyDate` TEXT NOT NULL, `completedAt` INTEGER NOT NULL, PRIMARY KEY(`studyDate`))")
+            }
+        }
+
         fun get(context: Context): WordDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext,
                 WordDatabase::class.java,
                 "dayword.db"
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).build().also { instance = it }
         }
     }
 }

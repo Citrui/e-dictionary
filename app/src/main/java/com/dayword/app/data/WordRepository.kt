@@ -23,6 +23,7 @@ class WordRepository(private val database: WordDatabase) {
         }
     }.flatMapLatest(dao::observeDueWords)
     val reviewCount = dao.observeReviewCount()
+    val checkIns = dao.observeCheckIns()
 
     suspend fun cached(word: String, language: NetworkLanguage = NetworkLanguage.ENGLISH): CachedWord? {
         val key = normalize(word)
@@ -104,7 +105,7 @@ class WordRepository(private val database: WordDatabase) {
         }
 
         val plan = dao.dailyPlan(studyDate) ?: DailyPlanEntity(studyDate)
-        val memorize = dao.dailyTasks(studyDate, TaskBucket.MEMORIZE.id)
+        val memorize = dao.memorizeTasks(studyDate)
         val recentAll = dao.dailyTasks(studyDate, TaskBucket.RECENT.id)
         val cycleAll = dao.dailyTasks(studyDate, TaskBucket.CYCLE.id)
         val combinedReview = (recentAll + cycleAll).distinctBy { it.word to it.sourceDate }
@@ -196,9 +197,23 @@ class WordRepository(private val database: WordDatabase) {
             )
         }
 
-    suspend fun markRemembered(studyDate: String, bucket: TaskBucket, task: DailyTaskRow) {
+    // A manual acknowledgement of this day's study list, independent of review grading.
+    suspend fun completeMemorization(studyDate: String) = database.withTransaction {
+        dao.completeMemorization(studyDate)
+        recordCheckIn(studyDate)
+    }
+
+    private suspend fun recordCheckIn(studyDate: String) {
+        // A task left open across midnight cannot retroactively earn a check-in.
+        if (studyDate == LocalDate.now(ZoneId.systemDefault()).toString() && dao.eligibleForCheckIn(studyDate)) {
+            dao.addCheckIn(CheckIn(studyDate, System.currentTimeMillis()))
+        }
+    }
+
+    suspend fun markRemembered(studyDate: String, bucket: TaskBucket, task: DailyTaskRow) = database.withTransaction {
         dao.markTaskKnown(studyDate, bucket.id, task.word, task.sourceDate)
         dao.addReviewLog(ReviewLog(word = task.word, reviewedAt = System.currentTimeMillis(), grade = "KNOWN"))
+        recordCheckIn(studyDate)
     }
 
     suspend fun markMissed(studyDate: String, bucket: TaskBucket, task: DailyTaskRow, round: Int) {
@@ -261,4 +276,6 @@ data class TodayPlan(
     val cycle: TaskGroup,
     val cycleStartDate: String?,
     val cycleEndDate: String?
-)
+) {
+    val memorizationComplete: Boolean get() = memorize.isNotEmpty() && memorize.all { it.known }
+}

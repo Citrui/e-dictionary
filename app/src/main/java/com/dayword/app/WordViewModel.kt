@@ -51,6 +51,10 @@ class WordViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope, SharingStarted.WhileSubscribed(5_000), 0
     )
 
+    val checkIns = repository.checkIns.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList()
+    )
+
     private val _todayPlan = MutableStateFlow<TodayPlan?>(null)
     val todayPlan: StateFlow<TodayPlan?> = _todayPlan.asStateFlow()
 
@@ -160,6 +164,25 @@ class WordViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearBookMessage() { _bookMessage.value = null }
+
+    private val _completingMemorization = MutableStateFlow(false)
+    val completingMemorization = _completingMemorization.asStateFlow()
+    private val _memorizationMessage = MutableStateFlow<String?>(null)
+    val memorizationMessage = _memorizationMessage.asStateFlow()
+
+    fun completeMemorization(studyDate: String) {
+        if (_completingMemorization.value) return
+        _completingMemorization.value = true
+        _memorizationMessage.value = null
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { repository.completeMemorization(studyDate) }
+                _todayPlan.value = withContext(Dispatchers.IO) { repository.todayPlan() }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { _memorizationMessage.value = "保存失败，请重试" }
+            finally { _completingMemorization.value = false }
+        }
+    }
 
     fun markRemembered(bucket: TaskBucket, task: DailyTaskRow) {
         val studyDate = _todayPlan.value?.studyDate ?: return

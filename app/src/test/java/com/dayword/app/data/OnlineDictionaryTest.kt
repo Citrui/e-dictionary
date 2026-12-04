@@ -126,10 +126,11 @@ class OnlineDictionaryTest {
         original.close()
         context.openOrCreateDatabase(name, 0, null).use { sql ->
             sql.execSQL("DROP TABLE chinese_network_cache")
+            sql.execSQL("DROP TABLE check_ins")
             sql.version = 5
         }
         val upgraded = Room.databaseBuilder(context, WordDatabase::class.java, name)
-            .addMigrations(WordDatabase.MIGRATION_5_6).allowMainThreadQueries().build()
+            .addMigrations(WordDatabase.MIGRATION_5_6, WordDatabase.MIGRATION_6_7).allowMainThreadQueries().build()
         try {
             val migrated = WordRepository(upgraded)
             assertEquals("A fruit", migrated.cached("apple", en)!!.meaning)

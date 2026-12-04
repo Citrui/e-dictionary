@@ -18,14 +18,14 @@ android {
         applicationId = "com.dayword.app"
         if (providers.gradleProperty("parallelInstall").orNull == "true") {
             applicationIdSuffix = ".offline"
-            resValue("string", "app_name", "日词·离线")
+            resValue("string", "app_name", "E-Dit")
         } else {
-            resValue("string", "app_name", "日词")
+            resValue("string", "app_name", "E-Dit")
         }
         minSdk = 26
         targetSdk = 35
-        versionCode = 14
-        versionName = "0.3.10"
+        versionCode = 15
+        versionName = "0.3.11"
     }
 
     val stableKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")

@@ -153,7 +153,7 @@ private fun DaywordApp(vm: WordViewModel) {
             TopAppBar(
                 title = {
                     Column {
-                        Text("日词", fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Ink)
+                        Text("E-Dit", fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Ink)
                         Text(todayLabel(), fontSize = 12.sp, color = Muted)
                     }
                 }

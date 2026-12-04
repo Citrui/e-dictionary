@@ -157,7 +157,7 @@ class DictionaryLibrary(private val context: Context) {
         else assets.filter { it.extension.equals("css", true) }.forEach {
             document.head().appendElement("link").attr("rel", "stylesheet").attr("href", Uri.encode(it.name))
         }
-        document.head().appendElement("style").text("body{padding:12px;margin:0;overflow-wrap:anywhere;background:#fff}img{max-width:100%;height:auto}")
+        document.head().appendElement("style").text("body{padding:12px;margin:0;overflow-wrap:anywhere;background:#fff}img{max-width:100%;height:auto}def,def a:link,def a:visited{color:#000!important}def chn,def chn a:link,def chn a:visited{color:#1171b2!important}x-wr,x-wr a:link,x-wr a:visited,x-g-blk x,x-g-blk x a:link,x-g-blk x a:visited,x-g-blk x chn{color:#000!important}pos,xpos,wfp,boxtag{color:#fff!important;background:#08d!important}pos a:link,pos a:visited,xpos a:link,xpos a:visited,wfp a:link,wfp a:visited,boxtag a:link,boxtag a:visited{color:#fff!important}")
         return document.outerHtml()
     }
 

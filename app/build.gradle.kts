@@ -24,8 +24,8 @@ android {
         }
         minSdk = 26
         targetSdk = 35
-        versionCode = 19
-        versionName = "0.3.15"
+        versionCode = 20
+        versionName = "0.3.16"
     }
 
     val stableKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
@@ -65,6 +65,9 @@ dependencies {
     implementation("org.jsoup:jsoup:1.18.3")
     val composeBom = platform("androidx.compose:compose-bom:2025.03.00")
     implementation(composeBom)
+    testImplementation(composeBom)
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
     androidTestImplementation(composeBom)
 
     implementation("androidx.core:core-ktx:1.15.0")

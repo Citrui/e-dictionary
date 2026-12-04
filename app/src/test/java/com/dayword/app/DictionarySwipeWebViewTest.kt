@@ -11,6 +11,31 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 class DictionarySwipeWebViewTest {
+    @Test fun nativeDragReportsMovementBeforeReleaseAndCancellation() {
+        val view = SwipeDictionaryWebView(RuntimeEnvironment.getApplication())
+        val events = mutableListOf<String>()
+        var distance = 0f
+        view.pageDrag = PageDrag({ events += "start" }, { distance += it; events += "move" }, { events += "end" }, { events += "cancel" })
+        fun touch(action: Int, x: Float) {
+            val event = MotionEvent.obtain(0, 10, action, x, 100f, 0)
+            view.onTouchEvent(event); event.recycle()
+        }
+        try {
+            touch(MotionEvent.ACTION_DOWN, 300f)
+            touch(MotionEvent.ACTION_MOVE, 150f)
+            assertEquals(listOf("start", "move"), events)
+            assertEquals(-150f, distance, 0.01f)
+            touch(MotionEvent.ACTION_MOVE, 120f)
+            assertEquals(-180f, distance, 0.01f)
+            touch(MotionEvent.ACTION_UP, 120f)
+            assertEquals("end", events.last())
+            touch(MotionEvent.ACTION_DOWN, 300f)
+            touch(MotionEvent.ACTION_MOVE, 150f)
+            touch(MotionEvent.ACTION_CANCEL, 150f)
+            assertEquals("cancel", events.last())
+        } finally { view.destroy() }
+    }
+
     @Test fun nativeTouchDispatchSwitchesOnlyHorizontalSwipes() {
         val view = SwipeDictionaryWebView(RuntimeEnvironment.getApplication())
         val changes = mutableListOf<Int>()

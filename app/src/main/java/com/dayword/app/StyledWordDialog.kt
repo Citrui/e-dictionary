@@ -1,6 +1,5 @@
 package com.dayword.app
 
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -8,8 +7,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -91,28 +88,6 @@ internal fun StyledWordDialog(word: String, phonetic: String, meaning: String, e
     }
     val sourceIds = results.map { it.dictionaryId } +
         (if (!loading && legacy != null) listOf("legacy") else emptyList()) + "network"
-    val switchSource: (Int) -> Unit = { direction ->
-        val index = sourceIds.indexOf(selected)
-        val target = index + direction
-        if (!loading && index >= 0 && target in sourceIds.indices) {
-            selected = sourceIds[target]
-            if (selected == "network") requestNetwork += 1
-        }
-    }
-    val currentSwitch by rememberUpdatedState(switchSource)
-    val swipeThreshold = with(LocalDensity.current) { 56.dp.toPx() }
-    val networkSwipe = Modifier.pointerInput(query, selected, swipeThreshold) {
-        var distance = 0f
-        detectHorizontalDragGestures(
-            onDragStart = { distance = 0f },
-            onDragCancel = { distance = 0f },
-            onDragEnd = {
-                if (kotlin.math.abs(distance) >= swipeThreshold) currentSwitch(if (distance < 0) 1 else -1)
-                distance = 0f
-            },
-            onHorizontalDrag = { change, amount -> change.consume(); distance += amount }
-        )
-    }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.86f), shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.padding(16.dp)) {
@@ -133,23 +108,33 @@ internal fun StyledWordDialog(word: String, phonetic: String, meaning: String, e
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(bottom = 8.dp)
                 )
-                val definition = if (selected == "legacy") legacy else results.firstOrNull { it.dictionaryId == selected }
-                if (definition != null) key(definition.dictionaryId, definition.html) {
-                    DictionaryHtml(definition, library, { query = it; results = emptyList(); network = emptyMap() }, Modifier.weight(1f).fillMaxWidth(), onSourceSwipe = switchSource)
-                } else Column(Modifier.weight(1f).fillMaxWidth().then(networkSwipe).verticalScroll(rememberScrollState())) {
-                    if (selected == "network") {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            networkMessage?.let { Text(it) }
-                            NetworkLanguage.entries.forEach { language ->
-                                NetworkDefinitionCard(language, network[language] ?: NetworkResult(loading = loading))
+                key(query) {
+                    DictionaryPager(sourceIds, selected, onSelected = {
+                        selected = it
+                        if (it == "network") requestNetwork += 1
+                    }, modifier = Modifier.weight(1f).fillMaxWidth()) { sourceId, drag, pageModifier ->
+                        val definition = if (sourceId == "legacy") legacy else results.firstOrNull { it.dictionaryId == sourceId }
+                        if (definition != null) key(definition.dictionaryId, definition.html) {
+                            Box(pageModifier) {
+                                DictionaryHtml(definition, library, { query = it; results = emptyList(); network = emptyMap() },
+                                    Modifier.fillMaxSize(), pageDrag = drag)
                             }
-                            if (NetworkLanguage.entries.any { network[it]?.entry == null }) {
-                                TextButton(onClick = { requestNetwork += 1 }, enabled = !loading && network.values.none { it.loading }) {
-                                    Text("获取缺少的释义")
+                        } else Column(pageModifier.dictionaryPageDrag(drag).verticalScroll(rememberScrollState())) {
+                            if (sourceId == "network") {
+                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    networkMessage?.let { Text(it) }
+                                    NetworkLanguage.entries.forEach { language ->
+                                        NetworkDefinitionCard(language, network[language] ?: NetworkResult(loading = loading))
+                                    }
+                                    if (NetworkLanguage.entries.any { network[it]?.entry == null }) {
+                                        TextButton(onClick = { requestNetwork += 1 }, enabled = !loading && network.values.none { it.loading }) {
+                                            Text("获取缺少的释义")
+                                        }
+                                    }
                                 }
-                            }
+                            } else if (!loading) Text("暂无词典排版，请导入对应词典。")
                         }
-                    } else if (!loading) Text("暂无词典排版，请导入对应词典。")
+                    }
                 }
                 TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("关闭") }
             }

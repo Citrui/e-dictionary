@@ -40,35 +40,44 @@ internal class DictionarySwipe(private val slop: Float, private val threshold: F
 /** WebView consumes pointer events, so source switching must cooperate with its native scrolling. */
 internal class SwipeDictionaryWebView(context: Context) : WebView(context) {
     var onSourceSwipe: ((Int) -> Unit)? = null
+    var pageDrag: PageDrag? = null
+    private var lastX = 0f
     private val swipe = DictionarySwipe(ViewConfiguration.get(context).scaledTouchSlop.toFloat(), 56f * resources.displayMetrics.density)
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        val switch = onSourceSwipe ?: return super.onTouchEvent(event)
+        val switch = onSourceSwipe
+        val drag = pageDrag
+        if (switch == null && drag == null) return super.onTouchEvent(event)
         if (event.pointerCount > 1) {
+            if (swipe.horizontal) drag?.cancel?.invoke()
             swipe.cancel()
             return super.onTouchEvent(event)
         }
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> swipe.start(event.x, event.y)
+            MotionEvent.ACTION_DOWN -> { swipe.start(event.rawX, event.rawY); lastX = event.rawX }
             MotionEvent.ACTION_MOVE -> {
                 val wasHorizontal = swipe.horizontal
-                if (swipe.move(event.x, event.y)) {
+                if (swipe.move(event.rawX, event.rawY)) {
                     if (!wasHorizontal) {
+                        drag?.start?.invoke()
                         val cancel = MotionEvent.obtain(event)
                         cancel.action = MotionEvent.ACTION_CANCEL
                         super.onTouchEvent(cancel)
                         cancel.recycle()
                     }
+                    drag?.move?.invoke(event.rawX - lastX)
+                    lastX = event.rawX
                     return true
                 }
             }
             MotionEvent.ACTION_UP -> {
                 val consumed = swipe.horizontal
-                val direction = swipe.finish(event.x)
-                if (direction != 0) switch(direction)
+                val direction = swipe.finish(event.rawX)
+                if (consumed && drag != null) drag.end()
+                else if (direction != 0) switch?.invoke(direction)
                 if (consumed) return true
             }
-            MotionEvent.ACTION_CANCEL -> swipe.cancel()
+            MotionEvent.ACTION_CANCEL -> { if (swipe.horizontal) drag?.cancel?.invoke(); swipe.cancel() }
         }
         return super.onTouchEvent(event)
     }

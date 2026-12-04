@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.*
@@ -27,8 +28,11 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -110,6 +114,8 @@ internal fun LookupScreen(
     onClearMessage: () -> Unit
 ) {
     var query by rememberSaveable { mutableStateOf("") }
+    val inputFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
     var selectedId by remember(state.query, state.localResults.map { it.dictionaryId }) { mutableStateOf(state.localResults.firstOrNull()?.dictionaryId) }
     LaunchedEffect(state.query) { if (state.query.isNotBlank()) query = state.query }
     val context = LocalContext.current
@@ -124,8 +130,18 @@ internal fun LookupScreen(
     LazyColumn(if (local != null) Modifier.fillMaxWidth().heightIn(max = controlsHeight) else Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             OutlinedTextField(query, onValueChange = { query = it; onSuggest(it) }, singleLine = true,
-                modifier = Modifier.fillMaxWidth(), placeholder = { Text("输入单词或短语") },
-                trailingIcon = { IconButton(onClick = { onSearch(query) }) { Icon(Icons.Default.Search, "查词") } },
+                modifier = Modifier.fillMaxWidth().focusRequester(inputFocus), placeholder = { Text("输入单词或短语") },
+                trailingIcon = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (query.isNotEmpty()) IconButton(onClick = {
+                            query = ""
+                            onSuggest("")
+                            inputFocus.requestFocus()
+                            keyboard?.show()
+                        }) { Icon(Icons.Default.Close, "清空输入") }
+                        IconButton(onClick = { onSearch(query) }) { Icon(Icons.Default.Search, "查词") }
+                    }
+                },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { onSearch(query) }))
         }

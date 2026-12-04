@@ -10,8 +10,9 @@ import kotlinx.coroutines.flow.update
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dayword.app.data.CachedWord
-import com.dayword.app.data.DictionaryClient
-import com.dayword.app.data.DictionaryEntry
+import com.dayword.app.data.NetworkLanguage
+import com.dayword.app.data.NetworkResult
+import com.dayword.app.data.OnlineDictionary
 import com.dayword.app.data.Grade
 import com.dayword.app.data.WordDatabase
 import com.dayword.app.data.WordRepository
@@ -28,17 +29,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
-import retrofit2.HttpException
 
 data class SearchState(
     val result: CachedWord? = null,
+    val network: Map<NetworkLanguage, NetworkResult> = emptyMap(),
     val loading: Boolean = false,
     val error: String? = null,
     val query: String = "",
     val localResults: List<LocalDefinition> = emptyList(),
     val localLoading: Boolean = false,
-    val localError: String? = null,
-    val fromCache: Boolean = false
+    val localError: String? = null
 )
 
 class WordViewModel(application: Application) : AndroidViewModel(application) {
@@ -109,19 +109,13 @@ class WordViewModel(application: Application) : AndroidViewModel(application) {
                     catch (e: Exception) { _search.update { it.copy(localLoading = false, localError = e.message ?: "本地词典读取失败") } }
                 }
                 launch {
-                    try {
-                        val cache = withContext(Dispatchers.IO) { repository.cached(term) }
-                        if (cache != null) _search.update { it.copy(result = cache, fromCache = true) }
-                        val entry = DictionaryClient.service.lookup(term).firstOrNull()
-                        if (entry == null || entry.definitions().isEmpty()) {
-                            _search.update { it.copy(loading = false, error = "网络词典未找到释义") }
-                        } else {
-                            val network = withContext(Dispatchers.IO) { repository.cache(entry.copy(word = term)) }
-                            _search.update { it.copy(result = network, fromCache = false, loading = false) }
+                    OnlineDictionary(repository).load(term) { language, result ->
+                        _search.update {
+                            val network = it.network + (language to result)
+                            it.copy(network = network,
+                                result = network[NetworkLanguage.CHINESE]?.entry ?: network[NetworkLanguage.ENGLISH]?.entry,
+                                loading = NetworkLanguage.entries.any { key -> network[key]?.loading != false })
                         }
-                    } catch (e: CancellationException) { throw e }
-                    catch (e: Exception) {
-                        _search.update { it.copy(loading = false, error = if (e is HttpException && e.code() == 404) "网络词典未收录" else "网络释义暂不可用；本地词典和已缓存释义仍可查看") }
                     }
                 }
             }

@@ -41,6 +41,15 @@ data class NetworkWord(
     val audioUrl: String
 )
 
+@Entity(tableName = "chinese_network_cache")
+data class ChineseNetworkWord(
+    @PrimaryKey val word: String,
+    val phonetic: String,
+    val meaning: String,
+    val example: String,
+    val audioUrl: String
+)
+
 @Entity(tableName = "word_days", primaryKeys = ["word", "dateKey"])
 data class WordDay(
     val word: String,
@@ -170,6 +179,12 @@ interface WordDao {
     @Query("SELECT * FROM network_cache WHERE word = :word LIMIT 1")
     suspend fun cachedNetwork(word: String): CachedWord?
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun cacheChineseNetwork(word: ChineseNetworkWord)
+
+    @Query("SELECT * FROM chinese_network_cache WHERE word = :word LIMIT 1")
+    suspend fun cachedChineseNetwork(word: String): CachedWord?
+
     @Query("SELECT word FROM dictionary_cache WHERE word >= :prefix AND word < :end ORDER BY word LIMIT 12")
     suspend fun suggestCached(prefix: String, end: String): List<String>
 
@@ -251,9 +266,9 @@ data class WordDateRow(val word: String, val sourceDate: String)
 @Database(
     entities = [
         CachedWord::class, WordDay::class, ReviewState::class, ReviewLog::class,
-        DailyPlanEntity::class, DailyTaskEntity::class, ArchiveCursorEntity::class, NetworkWord::class, SavedSource::class, SavedStyle::class
+        DailyPlanEntity::class, DailyTaskEntity::class, ArchiveCursorEntity::class, NetworkWord::class, ChineseNetworkWord::class, SavedSource::class, SavedStyle::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class WordDatabase : RoomDatabase() {
@@ -293,12 +308,18 @@ abstract class WordDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `chinese_network_cache` (`word` TEXT NOT NULL, `phonetic` TEXT NOT NULL, `meaning` TEXT NOT NULL, `example` TEXT NOT NULL, `audioUrl` TEXT NOT NULL, PRIMARY KEY(`word`))")
+            }
+        }
+
         fun get(context: Context): WordDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext,
                 WordDatabase::class.java,
                 "dayword.db"
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build().also { instance = it }
         }
     }
 }

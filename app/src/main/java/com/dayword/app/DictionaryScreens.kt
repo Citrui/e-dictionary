@@ -34,6 +34,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.dayword.app.data.NetworkLanguage
+import com.dayword.app.data.NetworkResult
 import com.dayword.app.data.CachedWord
 import com.dayword.app.dictionary.*
 import kotlinx.coroutines.Dispatchers
@@ -166,19 +168,8 @@ internal fun LookupScreen(
                 selectedWord?.let { word -> Button(onClick = { onAdd(word) }, modifier = Modifier.fillMaxWidth()) { Text("加入今天的单词本") } }
             }
             if (local == null) {
-                if (state.loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("正在获取网络释义…") }
-                state.error?.let { item { Text(it, style = MaterialTheme.typography.bodySmall) } }
-                state.result?.let { word ->
-                    item {
-                        Card(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(16.dp)) {
-                                Text(if (state.fromCache) "网络词典 · 已缓存" else "网络词典 · Free Dictionary API", style = MaterialTheme.typography.labelMedium)
-                                if (word.phonetic.isNotBlank()) Text(word.phonetic, modifier = Modifier.padding(top = 8.dp))
-                                Text(word.meaning, lineHeight = 25.sp, modifier = Modifier.padding(top = 12.dp))
-                                if (word.example.isNotBlank()) { Text("例句", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp)); Text(word.example) }
-                            }
-                        }
-                    }
+                NetworkLanguage.entries.forEach { language ->
+                    item { NetworkDefinitionCard(language, state.network[language] ?: NetworkResult(loading = true)) }
                 }
             }
         }

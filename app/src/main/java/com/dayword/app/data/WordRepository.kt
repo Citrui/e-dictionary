@@ -24,7 +24,17 @@ class WordRepository(private val database: WordDatabase) {
     }.flatMapLatest(dao::observeDueWords)
     val reviewCount = dao.observeReviewCount()
 
-    suspend fun cached(word: String): CachedWord? = dao.cachedNetwork(normalize(word))
+    suspend fun cached(word: String, language: NetworkLanguage = NetworkLanguage.ENGLISH): CachedWord? {
+        val key = normalize(word)
+        // Saved snapshots take priority so restored backups retain their original definitions.
+        dao.savedSources(key).firstOrNull { it.sourceId == language.sourceId }?.let {
+            return CachedWord(key, it.phonetic, it.meaning, it.example, "")
+        }
+        return when (language) {
+            NetworkLanguage.ENGLISH -> dao.cachedNetwork(key)
+            NetworkLanguage.CHINESE -> dao.cachedChineseNetwork(key)
+        }
+    }
     suspend fun suggest(prefix: String): List<String> = dao.suggestCached(normalize(prefix), normalize(prefix) + '\uffff')
 
     suspend fun cache(entry: DictionaryEntry): CachedWord {
@@ -35,10 +45,19 @@ class WordRepository(private val database: WordDatabase) {
             example = entry.examples().joinToString("\n"),
             audioUrl = entry.audioUrl()
         )
+        return cacheNetwork(cached, NetworkLanguage.ENGLISH)
+    }
+
+    suspend fun cacheNetwork(entry: CachedWord, language: NetworkLanguage): CachedWord {
+        val cached = entry.copy(word = normalize(entry.word))
+        require(cached.meaning.isNotBlank())
         database.withTransaction {
-            dao.cacheNetwork(NetworkWord(cached.word, cached.phonetic, cached.meaning, cached.example, cached.audioUrl))
-            // A network response arriving after the save button still belongs to the saved word.
-            if (dao.isSaved(cached.word)) dao.saveSources(listOf(networkSource(cached)))
+            when (language) {
+                NetworkLanguage.ENGLISH -> dao.cacheNetwork(NetworkWord(cached.word, cached.phonetic, cached.meaning, cached.example, cached.audioUrl))
+                NetworkLanguage.CHINESE -> dao.cacheChineseNetwork(ChineseNetworkWord(cached.word, cached.phonetic, cached.meaning, cached.example, cached.audioUrl))
+            }
+            // Late responses augment an existing bookmark, but never recreate a deleted one.
+            if (dao.isSaved(cached.word)) dao.saveSources(listOf(networkSource(cached, language)))
         }
         return cached
     }
@@ -53,7 +72,9 @@ class WordRepository(private val database: WordDatabase) {
         dao.initializeReview(ReviewState(word, nextReviewAt = now))
         dao.saveStyles(styles)
         dao.saveSources(sources.map { it.copy(word = word) })
-        dao.cachedNetwork(word)?.let { dao.saveSources(listOf(networkSource(it))) }
+        NetworkLanguage.entries.forEach { language ->
+            this@WordRepository.cached(word, language)?.let { dao.saveSources(listOf(networkSource(it, language))) }
+        }
         dateKey
     }
 
@@ -211,7 +232,7 @@ class WordRepository(private val database: WordDatabase) {
         dao.addReviewLog(ReviewLog(word = word, reviewedAt = now, grade = grade.name))
     }
 
-    private fun networkSource(word: CachedWord) = SavedSource(word.word, "network", "网络释义", "", word.meaning, word.phonetic, word.example)
+    private fun networkSource(word: CachedWord, language: NetworkLanguage) = SavedSource(word.word, language.sourceId, language.title, "", word.meaning, word.phonetic, word.example)
 
     private fun parseDate(value: String): LocalDate = LocalDate.parse(value, DateTimeFormatter.ISO_LOCAL_DATE)
     private fun normalize(word: String) = word.trim().lowercase(Locale.ROOT)

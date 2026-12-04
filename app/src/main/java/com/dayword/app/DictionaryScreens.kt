@@ -214,7 +214,7 @@ internal fun DictionaryHtml(definition: LocalDefinition, library: DictionaryLibr
     val body = html ?: return
     AndroidView(modifier = modifier, factory = { ctx ->
         SwipeDictionaryWebView(ctx).apply {
-            this.onSourceSwipe = if (onSourceSwipe == null) null else { direction: Int -> sourceSwipe?.invoke(direction); Unit }
+            this.onSourceSwipe = if (sourceSwipe == null) null else { direction: Int -> sourceSwipe?.invoke(direction); Unit }
             isVerticalScrollBarEnabled = true
             setOnTouchListener { view, event ->
                 view.parent?.requestDisallowInterceptTouchEvent(event.actionMasked != android.view.MotionEvent.ACTION_UP && event.actionMasked != android.view.MotionEvent.ACTION_CANCEL)

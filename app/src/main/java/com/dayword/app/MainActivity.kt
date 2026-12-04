@@ -335,24 +335,27 @@ private fun ReviewScreen(
                 action = "开始背诵",
                 enabled = plan.memorize.isNotEmpty()
             ) { activeBucket = TaskBucket.MEMORIZE }
+            val today = LocalDate.parse(plan.studyDate)
+            val recentRange = "${shortDate(today.minusDays(6))}–${shortDate(today.minusDays(2))}"
+            val reviewSubtitle = buildList {
+                add("近期：$recentRange")
+                if (plan.cycleStartDate != null && plan.cycleEndDate != null) {
+                    add("轮训：${shortDate(LocalDate.parse(plan.cycleStartDate))}–${shortDate(LocalDate.parse(plan.cycleEndDate))}")
+                }
+                add("第 ${plan.recent.round} 轮")
+            }.joinToString(" · ")
             TaskCard(
-                title = TaskBucket.RECENT.title,
-                subtitle = "${shortDate(LocalDate.parse(plan.studyDate).minusDays(6))}–${shortDate(LocalDate.parse(plan.studyDate).minusDays(2))} · 第 ${plan.recent.round} 轮",
+                title = "单词复习",
+                subtitle = reviewSubtitle,
                 count = if (plan.recent.tasks.isEmpty()) plan.recent.unremembered else plan.recent.tasks.size,
                 countLabel = if (plan.recent.tasks.isEmpty() && plan.recent.unremembered > 0) "个待巩固" else "个待复习",
-                action = if (plan.recent.tasks.isEmpty() && plan.recent.unremembered > 0) "继续巩固" else "开始复习",
-                enabled = plan.recent.total > 0
+                action = when {
+                    plan.recent.tasks.isEmpty() && plan.recent.unremembered > 0 -> "继续巩固"
+                    plan.recent.unremembered == 0 && plan.recent.total > 0 -> "本日已完成"
+                    else -> "开始复习"
+                },
+                enabled = plan.recent.tasks.isNotEmpty() || plan.recent.unremembered > 0
             ) { activeBucket = TaskBucket.RECENT }
-            TaskCard(
-                title = TaskBucket.CYCLE.title,
-                subtitle = if (plan.cycleStartDate != null && plan.cycleEndDate != null)
-                    "${shortDate(LocalDate.parse(plan.cycleStartDate))}–${shortDate(LocalDate.parse(plan.cycleEndDate))} · 第 ${plan.cycle.round} 轮"
-                else "暂时没有进入历史轮训的单词",
-                count = if (plan.cycle.tasks.isEmpty()) plan.cycle.unremembered else plan.cycle.tasks.size,
-                countLabel = if (plan.cycle.tasks.isEmpty() && plan.cycle.unremembered > 0) "个待巩固" else "个待复习",
-                action = if (plan.cycle.tasks.isEmpty() && plan.cycle.unremembered > 0) "继续巩固" else "开始轮训",
-                enabled = plan.cycle.total > 0
-            ) { activeBucket = TaskBucket.CYCLE }
         }
     } else {
         val bucket = activeBucket!!
@@ -439,8 +442,8 @@ private fun TaskSessionScreen(
         }
         val heading = when (bucket) {
             TaskBucket.MEMORIZE -> "昨日背诵"
-            TaskBucket.RECENT -> "前五天复习 · 第 ${group?.round ?: 1} 轮"
-            TaskBucket.CYCLE -> "历史轮训 · 第 ${group?.round ?: 1} 轮"
+            TaskBucket.RECENT -> "单词复习 · 第 ${group?.round ?: 1} 轮"
+            TaskBucket.CYCLE -> "单词复习 · 第 ${group?.round ?: 1} 轮"
         }
         Text(heading, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Ink)
         val hint = if (bucket == TaskBucket.MEMORIZE) "单词不显示释义，点开单词查看详细解释。"

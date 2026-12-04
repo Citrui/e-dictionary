@@ -39,6 +39,8 @@ class DictionaryLibraryTest {
         val html = reopened.displayHtml(apple)
         assertFalse(html.contains("<script"))
         assertTrue(html.contains("test.css"))
+        assertTrue(html.contains("body,body *{color:#000!important}"))
+        assertTrue(html.contains("pos,xpos,wfp,boxtag{color:#fff!important;background:#0788c9!important}"))
         assertEquals("b{color:red}", reopened.resource(dictionary.id, "/${dictionary.id}/test.css")!!.readText())
         assertNull(reopened.resource(dictionary.id, "/${dictionary.id}/../../metadata.json"))
         reopened.remove(dictionary.id)

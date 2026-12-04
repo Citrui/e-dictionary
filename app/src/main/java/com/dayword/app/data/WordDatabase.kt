@@ -253,7 +253,7 @@ data class WordDateRow(val word: String, val sourceDate: String)
         CachedWord::class, WordDay::class, ReviewState::class, ReviewLog::class,
         DailyPlanEntity::class, DailyTaskEntity::class, ArchiveCursorEntity::class, NetworkWord::class, SavedSource::class, SavedStyle::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class WordDatabase : RoomDatabase() {
@@ -284,12 +284,21 @@ abstract class WordDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Recent days and the rotating archive now share one review round per day.
+                db.execSQL("UPDATE daily_plans SET recentRound = MAX(recentRound, cycleRound)")
+                db.execSQL("INSERT OR REPLACE INTO daily_tasks (studyDate, bucket, word, sourceDate, known, lastMissedRound) SELECT studyDate, 'recent', word, sourceDate, known, lastMissedRound FROM daily_tasks WHERE bucket = 'cycle'")
+                db.execSQL("DELETE FROM daily_tasks WHERE bucket = 'cycle'")
+            }
+        }
+
         fun get(context: Context): WordDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext,
                 WordDatabase::class.java,
                 "dayword.db"
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build().also { instance = it }
         }
     }
 }

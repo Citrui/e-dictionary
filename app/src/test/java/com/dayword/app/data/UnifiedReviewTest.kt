@@ -1,0 +1,66 @@
+package com.dayword.app.data
+
+import androidx.room.Room
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.time.LocalDate
+import java.time.ZoneId
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28])
+class UnifiedReviewTest {
+    private fun database() = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), WordDatabase::class.java).allowMainThreadQueries().build()
+
+    @Test fun recentAndArchiveWordsShareOneReviewQueueAndRound() = runBlocking {
+        val db = database()
+        try {
+            val dao = db.wordDao()
+            val today = LocalDate.now(ZoneId.systemDefault())
+            val oldDate = today.minusDays(30)
+            val recentDate = today.minusDays(3)
+            for ((word, date) in listOf("archive" to oldDate, "recent" to recentDate)) {
+                dao.cacheWord(CachedWord(word, "", word, "", ""))
+                dao.initializeReview(ReviewState(word, 1))
+                dao.addWordDay(WordDay(word, date.toString(), date.toEpochDay()))
+            }
+            dao.saveArchiveCursor(ArchiveCursorEntity(nextDate = oldDate.toString()))
+            val repo = WordRepository(db)
+            val first = repo.todayPlan()
+            assertEquals(2, first.recent.total)
+            assertEquals(setOf("archive", "recent"), first.recent.tasks.map { it.word }.toSet())
+            assertTrue(first.cycle.tasks.isEmpty())
+            assertEquals(0, first.cycle.total)
+            val archive = first.recent.tasks.first { it.word == "archive" }
+            repo.markMissed(first.studyDate, TaskBucket.RECENT, archive, first.recent.round)
+            first.recent.tasks.filter { it.word != "archive" }.forEach { repo.markRemembered(first.studyDate, TaskBucket.RECENT, it) }
+            assertTrue(repo.todayPlan().recent.tasks.isEmpty())
+            repo.advanceRound(first.studyDate, TaskBucket.RECENT)
+            val next = repo.todayPlan()
+            assertEquals(2, next.recent.round)
+            assertEquals(listOf("archive"), next.recent.tasks.map { it.word })
+        } finally { db.close() }
+    }
+
+    @Test fun oldCycleBucketMigratesToUnifiedReviewAndRound() = runBlocking {
+        val db = database()
+        try {
+            val dao = db.wordDao()
+            dao.cacheWord(CachedWord("recent", "", "", "", ""))
+            dao.cacheWord(CachedWord("archive", "", "", "", ""))
+            dao.insertDailyPlan(DailyPlanEntity("2026-12-04", recentRound = 2, cycleRound = 4))
+            dao.insertDailyTasks(listOf(
+                DailyTaskEntity("2026-12-04", "recent", "recent", "2026-11-28", false, 1),
+                DailyTaskEntity("2026-12-04", "cycle", "archive", "2026-10-01", false, 3)
+            ))
+            WordDatabase.MIGRATION_4_5.migrate(db.openHelper.writableDatabase)
+            assertEquals(4, dao.dailyPlan("2026-12-04")!!.recentRound)
+            assertEquals(setOf("recent", "archive"), dao.dailyTasks("2026-12-04", "recent").map { it.word }.toSet())
+            assertTrue(dao.dailyTasks("2026-12-04", "cycle").isEmpty())
+        } finally { db.close() }
+    }
+}

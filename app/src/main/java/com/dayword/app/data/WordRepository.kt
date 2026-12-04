@@ -86,22 +86,25 @@ class WordRepository(private val database: WordDatabase) {
         val memorize = dao.dailyTasks(studyDate, TaskBucket.MEMORIZE.id)
         val recentAll = dao.dailyTasks(studyDate, TaskBucket.RECENT.id)
         val cycleAll = dao.dailyTasks(studyDate, TaskBucket.CYCLE.id)
+        val combinedReview = (recentAll + cycleAll).distinctBy { it.word to it.sourceDate }
         return TodayPlan(
             studyDate = studyDate,
             memorize = memorize,
             recent = TaskGroup(
                 bucket = TaskBucket.RECENT,
                 round = plan.recentRound,
-                tasks = recentAll.filter { !it.known && it.lastMissedRound < plan.recentRound },
-                unremembered = recentAll.count { !it.known },
-                total = recentAll.size
+                tasks = combinedReview.filter { !it.known && it.lastMissedRound < plan.recentRound },
+                unremembered = combinedReview.count { !it.known },
+                total = combinedReview.size
             ),
+            // Kept as an empty legacy field for stored-plan/API compatibility; all review
+            // tasks use the shared RECENT bucket and shared round from schema version 5.
             cycle = TaskGroup(
                 bucket = TaskBucket.CYCLE,
                 round = plan.cycleRound,
-                tasks = cycleAll.filter { !it.known && it.lastMissedRound < plan.cycleRound },
-                unremembered = cycleAll.count { !it.known },
-                total = cycleAll.size
+                tasks = emptyList(),
+                unremembered = 0,
+                total = 0
             ),
             cycleStartDate = plan.cycleStartDate,
             cycleEndDate = plan.cycleEndDate
@@ -142,7 +145,7 @@ class WordRepository(private val database: WordDatabase) {
                     cycleEnd = end
                     taskRows += taskEntities(
                         studyDate,
-                        TaskBucket.CYCLE,
+                        TaskBucket.RECENT,
                         dao.wordsForDateRange(effectiveCursor.toString(), end.toString())
                     )
 

@@ -24,8 +24,8 @@ android {
         }
         minSdk = 26
         targetSdk = 35
-        versionCode = 18
-        versionName = "0.3.14"
+        versionCode = 19
+        versionName = "0.3.15"
     }
 
     val stableKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")

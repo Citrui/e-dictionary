@@ -269,7 +269,7 @@ private fun WordbookScreen(modifier: Modifier, rows: List<WordbookRow>, deleting
                 }
             }
             if (date in expandedDates) items(entries, key = { "${it.word}-${it.dateKey}" }) { item ->
-                WordRow(item.word, item.phonetic, item.meaning, item.dateKey,
+                WordRow(item.word, item.dateKey,
                     showDelete = deletionDate == date,
                     deleteEnabled = !deleting,
                     onDelete = { allDates = false; deleteTarget = item }
@@ -308,21 +308,14 @@ private fun WordbookScreen(modifier: Modifier, rows: List<WordbookRow>, deleting
 }
 
 @Composable
-private fun WordRow(word: String, phonetic: String, meaning: String, date: String, showDelete: Boolean, deleteEnabled: Boolean, onDelete: () -> Unit, onClick: () -> Unit) {
+private fun WordRow(word: String, date: String, showDelete: Boolean, deleteEnabled: Boolean, onDelete: () -> Unit, onClick: () -> Unit) {
     Surface(
         color = Color.White,
         shape = RoundedCornerShape(8.dp),
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
     ) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(word, fontWeight = FontWeight.SemiBold, color = Ink, fontSize = 16.sp)
-                    if (phonetic.isNotBlank()) Text(phonetic, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 9.dp))
-                }
-                if (meaning.isNotBlank()) Text(meaning.lineSequence().first(), color = Muted, fontSize = 13.sp, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
-            }
-            Text(date.takeLast(5), color = Muted, fontSize = 12.sp)
+            Text(word, fontWeight = FontWeight.SemiBold, color = Ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
             if (showDelete) IconButton(onClick = onDelete, enabled = deleteEnabled) {
                 Icon(Icons.Filled.DeleteOutline, contentDescription = "删除 $word 在 $date 的记录", tint = Muted)
             }

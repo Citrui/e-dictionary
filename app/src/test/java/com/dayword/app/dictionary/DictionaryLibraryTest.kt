@@ -46,6 +46,7 @@ class DictionaryLibraryTest {
         assertTrue(html.contains("pos,xpos,wfp,boxtag{color:#fff!important;background:#08d!important}"))
         assertTrue(html.contains("pos a:link,pos a:visited,xpos a:link,xpos a:visited,wfp a:link,wfp a:visited,boxtag a:link,boxtag a:visited{color:#fff!important}"))
         assertFalse(html.contains("body,body *{"))
+        assertTrue(html.contains("ol[start]>li{list-style:none!important}"))
         assertEquals("b{color:red}", reopened.resource(dictionary.id, "/${dictionary.id}/test.css")!!.readText())
         assertNull(reopened.resource(dictionary.id, "/${dictionary.id}/../../metadata.json"))
         reopened.remove(dictionary.id)

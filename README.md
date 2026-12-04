@@ -123,3 +123,8 @@ DAYWORD_MDX_FIXTURE=/path/to/example.mdx gradle -p verification :dictionary-core
 
 - 仅覆盖对应语义元素，不使用整页通用文字颜色：英文释义 `def` 和英文例句 `x-wr` 为黑色，词性 `pos/xpos/wfp/boxtag` 为白字蓝底。
 - 中文释义继续用词典蓝色，词头、编号、音标和发音标记沿用词典配色。所有链接文字也按所属元素配色，避免浏览器默认链接蓝色覆盖词性白字或释义黑字。
+
+
+## 0.3.8：修正词条序号重复
+
+牛津词典 CSS 已在 `ol[start]` 上生成蓝色序号；HTML 有序列表也会绘制一个默认序号，导致重复显示。现在仅隐藏 `ol[start]` 子项的浏览器默认列表标记，保留词典 CSS 生成的蓝色序号与原布局。

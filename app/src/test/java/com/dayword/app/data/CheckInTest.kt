@@ -51,14 +51,20 @@ class CheckInTest {
         }
     }
 
-    @Test fun missingTaskCategoryOrOldDayCannotEarnCheckIn() = runBlocking {
-        for ((study, review) in listOf(true to false, false to true, false to false)) {
+    @Test fun reviewAloneQualifiesButStudyAloneOrNoTasksDoNot() = runBlocking {
+        val noStudy = database()
+        try {
+            val today = LocalDate.now().toString(); seed(noStudy, today, study = false, review = true)
+            val repo = WordRepository(noStudy)
+            repo.markRemembered(today, TaskBucket.RECENT, noStudy.wordDao().dailyTasks(today, "recent").single())
+            assertEquals(today, repo.checkIns.first().single().studyDate)
+        } finally { noStudy.close() }
+        for ((study, review) in listOf(true to false, false to false)) {
             val db = database()
             try {
                 val today = LocalDate.now().toString(); seed(db, today, study, review)
                 val repo = WordRepository(db)
                 repo.completeMemorization(today)
-                db.wordDao().dailyTasks(today, "recent").forEach { repo.markRemembered(today, TaskBucket.RECENT, it) }
                 assertTrue(repo.checkIns.first().isEmpty())
             } finally { db.close() }
         }
@@ -94,7 +100,7 @@ class CheckInTest {
         val today = LocalDate.now().toString(); seed(original, today)
         original.close()
         context.openOrCreateDatabase(name, 0, null).use { sql -> sql.execSQL("DROP TABLE check_ins"); sql.version = 6 }
-        val upgraded = Room.databaseBuilder(context, WordDatabase::class.java, name).addMigrations(WordDatabase.MIGRATION_6_7).allowMainThreadQueries().build()
+        val upgraded = Room.databaseBuilder(context, WordDatabase::class.java, name).addMigrations(WordDatabase.MIGRATION_6_7, WordDatabase.MIGRATION_7_8).allowMainThreadQueries().build()
         try {
             val repo = WordRepository(upgraded)
             assertEquals(1, upgraded.wordDao().memorizeTasks(today).size)
@@ -102,6 +108,20 @@ class CheckInTest {
             repo.markRemembered(today, TaskBucket.RECENT, upgraded.wordDao().dailyTasks(today, "recent").single())
             assertEquals(today, repo.checkIns.first().single().studyDate)
         } finally { upgraded.close(); context.deleteDatabase(name) }
+    }
+
+    @Test fun reviewRowsFollowStoredShuffleOrderInsteadOfAlphabeticalOrder() = runBlocking {
+        val db = database()
+        try {
+            val dao = db.wordDao(); val date = LocalDate.now().toString(); dao.insertDailyPlan(DailyPlanEntity(date))
+            for ((word, order) in listOf("zebra" to 0, "apple" to 1, "middle" to 2)) {
+                dao.cacheWord(CachedWord(word, "", word, "", ""))
+                dao.addWordDay(WordDay(word, date, order.toLong()))
+                dao.insertDailyTasks(listOf(DailyTaskEntity(date, "recent", word, date, reviewOrder = order)))
+            }
+            assertEquals(listOf("zebra", "apple", "middle"), dao.dailyTasks(date, "recent").map { it.word })
+            assertEquals(listOf("zebra", "apple", "middle"), dao.dailyTasks(date, "recent").map { it.word })
+        } finally { db.close() }
     }
 
     @Test fun consecutiveDaysCrossMonthsAndAllowTodayToRemainPending() {

@@ -115,7 +115,7 @@ class OnlineDictionaryTest {
         } finally { db.close() }
     }
 
-    @Test fun migratesVersionFiveWithoutLosingExistingBookmarks() = runBlocking {
+    @Test fun migratesVersionFiveToCurrentWithoutLosingBookmarksOrTasks() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val name = "bilingual-migration.db"
         context.deleteDatabase(name)
@@ -127,10 +127,11 @@ class OnlineDictionaryTest {
         context.openOrCreateDatabase(name, 0, null).use { sql ->
             sql.execSQL("DROP TABLE chinese_network_cache")
             sql.execSQL("DROP TABLE check_ins")
+            sql.execSQL("ALTER TABLE daily_tasks DROP COLUMN reviewOrder")
             sql.version = 5
         }
         val upgraded = Room.databaseBuilder(context, WordDatabase::class.java, name)
-            .addMigrations(WordDatabase.MIGRATION_5_6, WordDatabase.MIGRATION_6_7).allowMainThreadQueries().build()
+            .addMigrations(WordDatabase.MIGRATION_5_6, WordDatabase.MIGRATION_6_7, WordDatabase.MIGRATION_7_8).allowMainThreadQueries().build()
         try {
             val migrated = WordRepository(upgraded)
             assertEquals("A fruit", migrated.cached("apple", en)!!.meaning)

@@ -38,7 +38,7 @@ internal fun CheckInCalendar(records: List<CheckIn>, plan: TodayPlan?) {
             val study = when { plan == null -> "加载中"; plan.memorize.isEmpty() -> "无任务"; plan.memorizationComplete -> "已完成"; else -> "未完成" }
             val review = when { plan == null -> "加载中"; plan.recent.total == 0 -> "无任务"; plan.recent.unremembered == 0 -> "已完成"; else -> "未完成" }
             Text("背诵：$study · 复习：$review", style = MaterialTheme.typography.bodySmall)
-            Text("当天背诵和复习都有任务且都完成，自动打卡。", style = MaterialTheme.typography.bodySmall)
+            Text("无背诵任务时，复习完成即可打卡；有背诵任务时，两项都完成才打卡。", style = MaterialTheme.typography.bodySmall)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(onClick = { monthText = month.minusMonths(1).toString() }) { Text("上月") }
                 Text("${month.year}年${month.monthValue}月")

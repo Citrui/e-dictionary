@@ -108,7 +108,7 @@ class WordRepository(private val database: WordDatabase) {
         val memorize = dao.memorizeTasks(studyDate)
         val recentAll = dao.dailyTasks(studyDate, TaskBucket.RECENT.id)
         val cycleAll = dao.dailyTasks(studyDate, TaskBucket.CYCLE.id)
-        val combinedReview = (recentAll + cycleAll).distinctBy { it.word to it.sourceDate }
+        val combinedReview = (recentAll + cycleAll).distinctBy { it.word to it.sourceDate }.sortedBy { it.reviewOrder }
         return TodayPlan(
             studyDate = studyDate,
             memorize = memorize,
@@ -184,7 +184,12 @@ class WordRepository(private val database: WordDatabase) {
                 cycleEndDate = cycleEnd?.toString()
             )
         )
-        if (taskRows.isNotEmpty()) dao.insertDailyTasks(taskRows)
+        if (taskRows.isNotEmpty()) {
+            val shuffledReview = taskRows.filter { it.bucket == TaskBucket.RECENT.id }.shuffled()
+                .mapIndexed { index, task -> task.copy(reviewOrder = index) }
+            val orderByTask = shuffledReview.associateBy { Triple(it.studyDate, it.word, it.sourceDate) }
+            dao.insertDailyTasks(taskRows.map { task -> orderByTask[Triple(task.studyDate, task.word, task.sourceDate)] ?: task })
+        }
     }
 
     private fun taskEntities(studyDate: String, bucket: TaskBucket, words: List<WordDateRow>) =

@@ -102,6 +102,9 @@ class WordRepository(private val database: WordDatabase) {
 
         database.withTransaction {
             if (dao.dailyPlan(studyDate) == null) createTodayPlan(today)
+            // Reconcile completed work after app upgrades or an earlier completion event
+            // that happened before the current check-in rule was installed.
+            recordCheckIn(studyDate)
         }
 
         val plan = dao.dailyPlan(studyDate) ?: DailyPlanEntity(studyDate)

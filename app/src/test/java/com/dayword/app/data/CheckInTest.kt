@@ -138,6 +138,26 @@ class CheckInTest {
         } finally { upgraded.close(); context.deleteDatabase(name) }
     }
 
+    @Test fun openingTodayPlanBackfillsWorkCompletedBeforeCheckInRuleUpgrade() = runBlocking {
+        for (withMemorization in listOf(false, true)) {
+            val db = database()
+            try {
+                val today = LocalDate.now().toString()
+                seed(db, today, study = withMemorization, review = true)
+                val dao = db.wordDao()
+                // Simulate the prior app version: work was completed, but no check-in was written.
+                if (withMemorization) dao.completeMemorization(today)
+                dao.markTaskKnown(today, "recent", "recent", today)
+                assertTrue(dao.observeCheckIns().first().isEmpty())
+                val repo = WordRepository(db)
+                assertEquals(today, repo.todayPlan().studyDate)
+                assertEquals(today, repo.checkIns.first().single().studyDate)
+                repo.todayPlan()
+                assertEquals(1, repo.checkIns.first().size)
+            } finally { db.close() }
+        }
+    }
+
     @Test fun reviewRowsFollowStoredShuffleOrderInsteadOfAlphabeticalOrder() = runBlocking {
         val db = database()
         try {

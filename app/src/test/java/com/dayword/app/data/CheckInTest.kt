@@ -111,8 +111,10 @@ class CheckInTest {
             val text = payload.toString()
             envelope.put("payload", text).put("sha256", MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) })
             WordbookBackup(restored).restore(envelope.toString())
-            assertEquals(tasks.length(), restored.wordDao().dailyTasks(today, "recent").size)
-            assertEquals(listOf(0, 1), restored.wordDao().dailyTasks(today, "recent").map { it.reviewOrder })
+            val reviewRows = restored.wordDao().dailyTasks(today, "recent")
+            assertEquals(3, reviewRows.size)
+            assertEquals(listOf(1, 2, 3), reviewRows.map { it.reviewOrder })
+            assertEquals(listOf("recent", "zebra", "apple"), reviewRows.map { it.word })
         } finally { source.close(); restored.close() }
     }
 
@@ -122,7 +124,10 @@ class CheckInTest {
         val original = Room.databaseBuilder(context, WordDatabase::class.java, name).allowMainThreadQueries().build()
         val today = LocalDate.now().toString(); seed(original, today)
         original.close()
-        context.openOrCreateDatabase(name, 0, null).use { sql -> sql.execSQL("DROP TABLE check_ins"); sql.execSQL("ALTER TABLE daily_tasks DROP COLUMN reviewOrder"); sql.version = 6 }
+        context.openOrCreateDatabase(name, 0, null).use { sql -> sql.execSQL("DROP TABLE check_ins")
+            sql.execSQL("CREATE TABLE daily_tasks_legacy (studyDate TEXT NOT NULL, bucket TEXT NOT NULL, word TEXT NOT NULL, sourceDate TEXT NOT NULL, known INTEGER NOT NULL, lastMissedRound INTEGER NOT NULL, PRIMARY KEY(studyDate,bucket,word,sourceDate))")
+            sql.execSQL("INSERT INTO daily_tasks_legacy SELECT studyDate,bucket,word,sourceDate,known,lastMissedRound FROM daily_tasks")
+            sql.execSQL("DROP TABLE daily_tasks"); sql.execSQL("ALTER TABLE daily_tasks_legacy RENAME TO daily_tasks"); sql.version = 6 }
         val upgraded = Room.databaseBuilder(context, WordDatabase::class.java, name).addMigrations(WordDatabase.MIGRATION_6_7, WordDatabase.MIGRATION_7_8).allowMainThreadQueries().build()
         try {
             val repo = WordRepository(upgraded)

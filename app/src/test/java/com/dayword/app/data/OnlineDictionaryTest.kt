@@ -127,7 +127,9 @@ class OnlineDictionaryTest {
         context.openOrCreateDatabase(name, 0, null).use { sql ->
             sql.execSQL("DROP TABLE chinese_network_cache")
             sql.execSQL("DROP TABLE check_ins")
-            sql.execSQL("ALTER TABLE daily_tasks DROP COLUMN reviewOrder")
+            sql.execSQL("CREATE TABLE daily_tasks_legacy (studyDate TEXT NOT NULL, bucket TEXT NOT NULL, word TEXT NOT NULL, sourceDate TEXT NOT NULL, known INTEGER NOT NULL, lastMissedRound INTEGER NOT NULL, PRIMARY KEY(studyDate,bucket,word,sourceDate))")
+            sql.execSQL("INSERT INTO daily_tasks_legacy SELECT studyDate,bucket,word,sourceDate,known,lastMissedRound FROM daily_tasks")
+            sql.execSQL("DROP TABLE daily_tasks"); sql.execSQL("ALTER TABLE daily_tasks_legacy RENAME TO daily_tasks")
             sql.version = 5
         }
         val upgraded = Room.databaseBuilder(context, WordDatabase::class.java, name)

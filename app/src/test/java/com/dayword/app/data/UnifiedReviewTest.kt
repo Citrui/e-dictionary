@@ -57,7 +57,12 @@ class UnifiedReviewTest {
                 DailyTaskEntity("2026-12-04", "recent", "recent", "2026-11-28", false, 1),
                 DailyTaskEntity("2026-12-04", "cycle", "archive", "2026-10-01", false, 3)
             ))
-            WordDatabase.MIGRATION_4_5.migrate(db.openHelper.writableDatabase)
+            val sql = db.openHelper.writableDatabase
+            sql.execSQL("CREATE TABLE daily_tasks_legacy (studyDate TEXT NOT NULL, bucket TEXT NOT NULL, word TEXT NOT NULL, sourceDate TEXT NOT NULL, known INTEGER NOT NULL, lastMissedRound INTEGER NOT NULL, PRIMARY KEY(studyDate,bucket,word,sourceDate))")
+            sql.execSQL("INSERT INTO daily_tasks_legacy SELECT studyDate,bucket,word,sourceDate,known,lastMissedRound FROM daily_tasks")
+            sql.execSQL("DROP TABLE daily_tasks"); sql.execSQL("ALTER TABLE daily_tasks_legacy RENAME TO daily_tasks")
+            WordDatabase.MIGRATION_4_5.migrate(sql)
+            WordDatabase.MIGRATION_7_8.migrate(sql)
             assertEquals(4, dao.dailyPlan("2026-12-04")!!.recentRound)
             assertEquals(setOf("recent", "archive"), dao.dailyTasks("2026-12-04", "recent").map { it.word }.toSet())
             assertTrue(dao.dailyTasks("2026-12-04", "cycle").isEmpty())

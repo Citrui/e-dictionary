@@ -121,7 +121,8 @@ data class DailyTaskRow(
     val meaning: String,
     val example: String,
     val known: Boolean,
-    val lastMissedRound: Int
+    val lastMissedRound: Int,
+    val reviewOrder: Int = 0
 )
 
 data class DueWordRow(
@@ -231,10 +232,10 @@ interface WordDao {
     @Query("SELECT d.word, d.dateKey AS sourceDate FROM word_days d WHERE d.dateKey BETWEEN :startDate AND :endDate ORDER BY d.dateKey, d.addedAt, d.word")
     suspend fun wordsForDateRange(startDate: String, endDate: String): List<WordDateRow>
 
-    @Query("SELECT d.studyDate, d.bucket, d.word, d.sourceDate, c.phonetic, c.meaning, c.example, d.known, d.lastMissedRound FROM daily_tasks d JOIN dictionary_cache c ON c.word = d.word WHERE d.studyDate = :studyDate AND d.bucket = :bucket ORDER BY d.reviewOrder, d.sourceDate, d.word")
+    @Query("SELECT d.studyDate, d.bucket, d.word, d.sourceDate, c.phonetic, c.meaning, c.example, d.known, d.lastMissedRound, d.reviewOrder FROM daily_tasks d JOIN dictionary_cache c ON c.word = d.word WHERE d.studyDate = :studyDate AND d.bucket = :bucket ORDER BY d.reviewOrder, d.sourceDate, d.word")
     suspend fun dailyTasks(studyDate: String, bucket: String): List<DailyTaskRow>
 
-    @Query("SELECT d.studyDate, d.bucket, d.word, d.sourceDate, c.phonetic, c.meaning, c.example, d.known, d.lastMissedRound FROM daily_tasks d JOIN dictionary_cache c ON c.word = d.word LEFT JOIN word_days w ON w.word = d.word AND w.dateKey = d.sourceDate WHERE d.studyDate = :studyDate AND d.bucket = 'memorize' ORDER BY d.sourceDate, w.addedAt, d.word")
+    @Query("SELECT d.studyDate, d.bucket, d.word, d.sourceDate, c.phonetic, c.meaning, c.example, d.known, d.lastMissedRound, d.reviewOrder FROM daily_tasks d JOIN dictionary_cache c ON c.word = d.word LEFT JOIN word_days w ON w.word = d.word AND w.dateKey = d.sourceDate WHERE d.studyDate = :studyDate AND d.bucket = 'memorize' ORDER BY d.sourceDate, w.addedAt, d.word")
     suspend fun memorizeTasks(studyDate: String): List<DailyTaskRow>
 
     @Query("UPDATE daily_tasks SET known = 1 WHERE studyDate = :studyDate AND bucket = 'memorize'")

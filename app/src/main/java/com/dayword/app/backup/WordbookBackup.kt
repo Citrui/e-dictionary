@@ -22,7 +22,7 @@ class WordbookBackup(private val database: WordDatabase) {
             val payload = envelope.getString("payload")
             require(checksum(payload) == envelope.getString("sha256")) { "备份校验失败，文件可能不完整" }
             return JSONObject(payload).also { data ->
-                require(data.getInt("schema") in 3..5) { "不支持的备份数据版本" }
+                require(data.getInt("schema") in 3..6) { "不支持的备份数据版本" }
                 val tables = data.getJSONObject("tables")
                 val schema = data.getInt("schema")
                 val expected = TABLES.toSet() - (if (schema < 5) setOf("check_ins") else emptySet()) -
@@ -32,6 +32,11 @@ class WordbookBackup(private val database: WordDatabase) {
                     tables.put("saved_sources", JSONArray()).put("saved_styles", JSONArray())
                 }
                 if (schema < 5) tables.put("check_ins", JSONArray())
+                val dailyTasks = tables.getJSONArray("daily_tasks")
+                for (i in 0 until dailyTasks.length()) {
+                    val row = dailyTasks.getJSONObject(i)
+                    if (!row.has("reviewOrder")) row.put("reviewOrder", i)
+                }
                 TABLES.forEach { tables.getJSONArray(it) }
             }
         }
@@ -58,7 +63,7 @@ class WordbookBackup(private val database: WordDatabase) {
             }
             tables.put(table, rows)
         }
-        val payload = JSONObject().put("schema", 5).put("createdAt", System.currentTimeMillis()).put("tables", tables).toString()
+        val payload = JSONObject().put("schema", 6).put("createdAt", System.currentTimeMillis()).put("tables", tables).toString()
         JSONObject().put("format", "dayword-backup").put("version", 1).put("sha256", checksum(payload)).put("payload", payload).toString()
             .also { require(it.toByteArray(Charsets.UTF_8).size <= MAX_BYTES) { "单词本超过备份大小限制" } }
     }

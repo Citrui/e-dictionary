@@ -93,13 +93,36 @@ class CheckInTest {
         } finally { db.close(); restored.close() }
     }
 
+    @Test fun versionFiveBackupAddsPersistedReviewOrderOnRestore() = runBlocking {
+        val source = database(); val restored = database()
+        try {
+            val today = LocalDate.now().toString(); seed(source, today)
+            val dao = source.wordDao()
+            dao.cacheWord(CachedWord("zebra", "", "zebra", "", ""))
+            dao.cacheWord(CachedWord("apple", "", "apple", "", ""))
+            dao.insertDailyTasks(listOf(
+                DailyTaskEntity(today, "recent", "zebra", today, reviewOrder = 0),
+                DailyTaskEntity(today, "recent", "apple", today, reviewOrder = 1)
+            ))
+            val envelope = JSONObject(WordbookBackup(source).export())
+            val payload = JSONObject(envelope.getString("payload")).put("schema", 5)
+            val tasks = payload.getJSONObject("tables").getJSONArray("daily_tasks")
+            for (i in 0 until tasks.length()) tasks.getJSONObject(i).remove("reviewOrder")
+            val text = payload.toString()
+            envelope.put("payload", text).put("sha256", MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) })
+            WordbookBackup(restored).restore(envelope.toString())
+            assertEquals(tasks.length(), restored.wordDao().dailyTasks(today, "recent").size)
+            assertEquals(listOf(0, 1), restored.wordDao().dailyTasks(today, "recent").map { it.reviewOrder })
+        } finally { source.close(); restored.close() }
+    }
+
     @Test fun databaseSixUpgradesWithoutLosingDailyTasks() = runBlocking {
         val context = RuntimeEnvironment.getApplication(); val name = "checkin-upgrade.db"
         context.deleteDatabase(name)
         val original = Room.databaseBuilder(context, WordDatabase::class.java, name).allowMainThreadQueries().build()
         val today = LocalDate.now().toString(); seed(original, today)
         original.close()
-        context.openOrCreateDatabase(name, 0, null).use { sql -> sql.execSQL("DROP TABLE check_ins"); sql.version = 6 }
+        context.openOrCreateDatabase(name, 0, null).use { sql -> sql.execSQL("DROP TABLE check_ins"); sql.execSQL("ALTER TABLE daily_tasks DROP COLUMN reviewOrder"); sql.version = 6 }
         val upgraded = Room.databaseBuilder(context, WordDatabase::class.java, name).addMigrations(WordDatabase.MIGRATION_6_7, WordDatabase.MIGRATION_7_8).allowMainThreadQueries().build()
         try {
             val repo = WordRepository(upgraded)

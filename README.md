@@ -66,7 +66,7 @@ DAYWORD_MDX_FIXTURE=/path/to/example.mdx gradle -p verification :dictionary-core
 
 0.2.1 的旧工作流漏传签名密码，实际仍使用临时调试签名。0.3.0 起工作流传递密钥与密码，并检查 APK 证书；CI 缺少任一项会直接失败，防止静默回退到随机签名。后续版本须保持证书 SHA-256 为 `6666ed41174fc7aa5003b02236b72967f40b58b00d6dea862aef4aa9f086a7b5`。这无法追溯修复已经安装的旧签名版本；不要通过卸载旧版丢掉需要保留的单词。
 
-为避免旧签名阻止体验，Actions 另生成 `dayword-offline-parallel-apk`（包名 `com.dayword.app.offline`，桌面名“日词·离线”）。它可与旧版共存，不读取或删除旧版单词本，初次安装单词本为空；后续使用同一种包名的 APK 才能更新该应用。两种 APK 使用相同固定证书，但数据相互独立。
+为避免旧签名阻止体验，Actions 另生成 `dayword-offline-parallel-apk`（包名 `com.dayword.app.offline`，桌面名“E-Dit”）。它可与旧版共存，不读取或删除旧版单词本，初次安装单词本为空；后续使用同一种包名的 APK 才能更新该应用。两种 APK 使用相同固定证书，但数据相互独立。
 
 
 ## 0.3.1：完整释义与单词本文件夹备份

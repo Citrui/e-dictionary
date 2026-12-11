@@ -202,6 +202,9 @@ interface WordDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertDailyPlan(plan: DailyPlanEntity)
 
+    @Query("UPDATE daily_plans SET cycleStartDate = :startDate, cycleEndDate = :endDate WHERE studyDate = :studyDate")
+    suspend fun updateArchiveWindow(studyDate: String, startDate: String, endDate: String)
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertDailyTasks(tasks: List<DailyTaskEntity>)
 
@@ -216,6 +219,9 @@ interface WordDao {
 
     @Query("SELECT * FROM daily_plans WHERE studyDate = :studyDate LIMIT 1")
     suspend fun dailyPlan(studyDate: String): DailyPlanEntity?
+
+    @Query("SELECT EXISTS(SELECT 1 FROM check_ins WHERE studyDate = :studyDate)")
+    suspend fun hasCheckIn(studyDate: String): Boolean
 
     @Query("SELECT * FROM archive_cursor WHERE id = 1 LIMIT 1")
     suspend fun archiveCursor(): ArchiveCursorEntity?

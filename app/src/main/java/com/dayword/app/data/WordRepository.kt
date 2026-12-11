@@ -101,7 +101,24 @@ class WordRepository(private val database: WordDatabase) {
         val studyDate = today.toString()
 
         database.withTransaction {
-            if (dao.dailyPlan(studyDate) == null) createTodayPlan(today)
+            val storedPlan = dao.dailyPlan(studyDate)
+            if (storedPlan == null) {
+                createTodayPlan(today)
+            } else if (storedPlan.cycleStartDate == null && storedPlan.cycleEndDate == null && !dao.hasCheckIn(studyDate)) {
+                // Upgrade today's already-created plan when it predates partial archive batches.
+                createArchiveBatch(today)?.let { batch ->
+                    val existing = dao.dailyTasks(studyDate, TaskBucket.RECENT.id)
+                    val nextOrder = (existing.maxOfOrNull { it.reviewOrder } ?: -1) + 1
+                    val additions = taskEntities(studyDate, TaskBucket.RECENT, batch.words)
+                        .shuffled()
+                        .mapIndexed { index, task -> task.copy(reviewOrder = nextOrder + index) }
+                    if (additions.isNotEmpty()) {
+                        dao.insertDailyTasks(additions)
+                        dao.updateArchiveWindow(studyDate, batch.dates.min().toString(), batch.dates.max().toString())
+                        dao.saveArchiveCursor(ArchiveCursorEntity(nextDate = batch.nextCursor.toString()))
+                    }
+                }
+            }
             // Reconcile completed work after app upgrades or an earlier completion event
             // that happened before the current check-in rule was installed.
             recordCheckIn(studyDate)
@@ -112,6 +129,9 @@ class WordRepository(private val database: WordDatabase) {
         val recentAll = dao.dailyTasks(studyDate, TaskBucket.RECENT.id)
         val cycleAll = dao.dailyTasks(studyDate, TaskBucket.CYCLE.id)
         val combinedReview = (recentAll + cycleAll).distinctBy { it.word to it.sourceDate }.sortedBy { it.reviewOrder }
+        val archiveEnd = today.minusDays(7)
+        val cycleDateCount = combinedReview.map { it.sourceDate }.distinct()
+            .count { !parseDate(it).isAfter(archiveEnd) }
         return TodayPlan(
             studyDate = studyDate,
             memorize = memorize,
@@ -132,7 +152,8 @@ class WordRepository(private val database: WordDatabase) {
                 total = 0
             ),
             cycleStartDate = plan.cycleStartDate,
-            cycleEndDate = plan.cycleEndDate
+            cycleEndDate = plan.cycleEndDate,
+            cycleDateCount = cycleDateCount
         )
     }
 
@@ -141,58 +162,59 @@ class WordRepository(private val database: WordDatabase) {
         val yesterday = today.minusDays(1).toString()
         val recentStart = today.minusDays(6).toString()
         val recentEnd = today.minusDays(2).toString()
-        val archiveEnd = today.minusDays(7)
-        val oldest = dao.oldestWordDate()?.let(::parseDate)
 
         val taskRows = mutableListOf<DailyTaskEntity>()
         taskRows += taskEntities(studyDate, TaskBucket.MEMORIZE, dao.wordsForDate(yesterday))
         taskRows += taskEntities(studyDate, TaskBucket.RECENT, dao.wordsForDateRange(recentStart, recentEnd))
 
-        var cycleStart: LocalDate? = null
-        var cycleEnd: LocalDate? = null
-        if (oldest != null && !oldest.isAfter(archiveEnd)) {
-            val newest = dao.newestWordDate()?.let(::parseDate)
-            val savedCursor = dao.archiveCursor()?.nextDate?.let(::parseDate)
-            val cursor = when {
-                savedCursor == null || savedCursor.isBefore(oldest) -> oldest
-                else -> savedCursor
-            }
-            val effectiveCursor = if (cursor.isAfter(archiveEnd) && newest != null && !newest.isAfter(archiveEnd)) {
-                oldest
-            } else cursor
-
-            if (!effectiveCursor.isAfter(archiveEnd)) {
-                val end = minOf(effectiveCursor.plusDays(4), archiveEnd)
-                val fullWindowReady = !end.isBefore(effectiveCursor.plusDays(4))
-                val allWordsAreArchived = newest != null && !newest.isAfter(archiveEnd)
-                if (fullWindowReady || allWordsAreArchived) {
-                    cycleStart = effectiveCursor
-                    cycleEnd = end
-                    taskRows += taskEntities(
-                        studyDate,
-                        TaskBucket.RECENT,
-                        dao.wordsForDateRange(effectiveCursor.toString(), end.toString())
-                    )
-
-                    val nextCursor = if (newest != null && !newest.isAfter(end)) oldest else end.plusDays(1)
-                    dao.saveArchiveCursor(ArchiveCursorEntity(nextDate = nextCursor.toString()))
-                }
-            }
-        }
+        val archiveBatch = createArchiveBatch(today)
+        if (archiveBatch != null) taskRows += taskEntities(studyDate, TaskBucket.RECENT, archiveBatch.words)
 
         dao.insertDailyPlan(
             DailyPlanEntity(
                 studyDate = studyDate,
-                cycleStartDate = cycleStart?.toString(),
-                cycleEndDate = cycleEnd?.toString()
+                cycleStartDate = archiveBatch?.dates?.min()?.toString(),
+                cycleEndDate = archiveBatch?.dates?.max()?.toString()
             )
         )
+        if (archiveBatch != null) {
+            dao.saveArchiveCursor(ArchiveCursorEntity(nextDate = archiveBatch.nextCursor.toString()))
+        }
         if (taskRows.isNotEmpty()) {
             val shuffledReview = taskRows.filter { it.bucket == TaskBucket.RECENT.id }.shuffled()
                 .mapIndexed { index, task -> task.copy(reviewOrder = index) }
             val orderByTask = shuffledReview.associateBy { Triple(it.studyDate, it.word, it.sourceDate) }
             dao.insertDailyTasks(taskRows.map { task -> orderByTask[Triple(task.studyDate, task.word, task.sourceDate)] ?: task })
         }
+    }
+
+    /** Select up to five distinct historical dates that actually contain saved words. */
+    private suspend fun createArchiveBatch(today: LocalDate): ArchiveBatch? {
+        val oldest = dao.oldestWordDate()?.let(::parseDate) ?: return null
+        val archiveEnd = today.minusDays(7)
+        if (oldest.isAfter(archiveEnd)) return null
+
+        val rowsByDate = dao.wordsForDateRange(oldest.toString(), archiveEnd.toString())
+            .groupBy { parseDate(it.sourceDate) }
+            .toSortedMap()
+        val dates = rowsByDate.keys.toList()
+        if (dates.isEmpty()) return null
+
+        val savedCursor = dao.archiveCursor()?.nextDate?.let(::parseDate)
+        val firstIndex = savedCursor?.let { cursor -> dates.indexOfFirst { !it.isBefore(cursor) } }
+            ?.takeIf { it >= 0 } ?: 0
+        val batchDates = if (dates.size <= 5) {
+            dates
+        } else {
+            List(5) { offset -> dates[(firstIndex + offset) % dates.size] }
+        }
+        val nextCursor = if (dates.size <= 5) {
+            dates.first()
+        } else {
+            dates[(firstIndex + 5) % dates.size]
+        }
+        val words = batchDates.flatMap { rowsByDate.getValue(it) }
+        return ArchiveBatch(words = words, dates = batchDates, nextCursor = nextCursor)
     }
 
     private fun taskEntities(studyDate: String, bucket: TaskBucket, words: List<WordDateRow>) =
@@ -259,6 +281,12 @@ class WordRepository(private val database: WordDatabase) {
 
     private fun parseDate(value: String): LocalDate = LocalDate.parse(value, DateTimeFormatter.ISO_LOCAL_DATE)
     private fun normalize(word: String) = word.trim().lowercase(Locale.ROOT)
+
+    private data class ArchiveBatch(
+        val words: List<WordDateRow>,
+        val dates: List<LocalDate>,
+        val nextCursor: LocalDate
+    )
 }
 
 enum class Grade { AGAIN, HARD, GOOD, EASY }
@@ -283,7 +311,8 @@ data class TodayPlan(
     val recent: TaskGroup,
     val cycle: TaskGroup,
     val cycleStartDate: String?,
-    val cycleEndDate: String?
+    val cycleEndDate: String?,
+    val cycleDateCount: Int
 ) {
     val memorizationComplete: Boolean get() = memorize.isNotEmpty() && memorize.all { it.known }
 }

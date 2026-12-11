@@ -357,8 +357,8 @@ private fun ReviewScreen(
             val recentRange = "${shortDate(today.minusDays(6))}–${shortDate(today.minusDays(2))}"
             val reviewSubtitle = buildList {
                 add("近期：$recentRange")
-                if (plan.cycleStartDate != null && plan.cycleEndDate != null) {
-                    add("轮训：${shortDate(LocalDate.parse(plan.cycleStartDate))}–${shortDate(LocalDate.parse(plan.cycleEndDate))}")
+                if (plan.cycleDateCount > 0) {
+                    add("历史轮训：${plan.cycleDateCount} 个有词日期")
                 }
                 add("第 ${plan.recent.round} 轮")
             }.joinToString(" · ")

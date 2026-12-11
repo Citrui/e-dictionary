@@ -16,6 +16,74 @@ import java.time.ZoneId
 class UnifiedReviewTest {
     private fun database() = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), WordDatabase::class.java).allowMainThreadQueries().build()
 
+    @Test fun partialArchiveWindowIsReviewedWithoutWaitingForFiveMatureDays() = runBlocking {
+        val db = database()
+        try {
+            val dao = db.wordDao()
+            val today = LocalDate.now(ZoneId.systemDefault())
+            val archiveDate = today.minusDays(7)
+            val recentDate = today.minusDays(3)
+            for ((word, date) in listOf("archive" to archiveDate, "recent" to recentDate)) {
+                dao.cacheWord(CachedWord(word, "", word, "", ""))
+                dao.initializeReview(ReviewState(word, 1))
+                dao.addWordDay(WordDay(word, date.toString(), date.toEpochDay()))
+            }
+
+            val plan = WordRepository(db).todayPlan()
+
+            assertEquals(archiveDate.toString(), plan.cycleStartDate)
+            assertEquals(archiveDate.toString(), plan.cycleEndDate)
+            assertEquals(1, plan.cycleDateCount)
+            assertEquals(setOf("archive", "recent"), plan.recent.tasks.map { it.word }.toSet())
+            assertEquals(archiveDate.toString(), dao.archiveCursor()!!.nextDate)
+        } finally { db.close() }
+    }
+
+    @Test fun archiveBatchSkipsEmptyDatesAndWrapsTailToReachFiveWordDates() = runBlocking {
+        val db = database()
+        try {
+            val dao = db.wordDao()
+            val today = LocalDate.now(ZoneId.systemDefault())
+            val dates = (0..6).map { today.minusDays(8L + 2L * it) }.sorted()
+            dates.forEachIndexed { index, date ->
+                val word = "archive$index"
+                dao.cacheWord(CachedWord(word, "", word, "", ""))
+                dao.initializeReview(ReviewState(word, 1))
+                dao.addWordDay(WordDay(word, date.toString(), date.toEpochDay()))
+            }
+            dao.saveArchiveCursor(ArchiveCursorEntity(nextDate = dates[5].toString()))
+
+            val plan = WordRepository(db).todayPlan()
+            val historicalTasks = plan.recent.tasks.filter { LocalDate.parse(it.sourceDate).isBefore(today.minusDays(6)) }
+
+            assertEquals(5, plan.cycleDateCount)
+            assertEquals(setOf(dates[5], dates[6], dates[0], dates[1], dates[2]).map { it.toString() }.toSet(), historicalTasks.map { it.sourceDate }.toSet())
+            assertEquals(dates[3].toString(), dao.archiveCursor()!!.nextDate)
+        } finally { db.close() }
+    }
+
+    @Test fun existingTodayPlanGetsNewPartialArchiveTasksWithoutResettingRecentTasks() = runBlocking {
+        val db = database()
+        try {
+            val dao = db.wordDao()
+            val today = LocalDate.now(ZoneId.systemDefault())
+            val archiveDate = today.minusDays(7)
+            val recentDate = today.minusDays(3)
+            for ((word, date) in listOf("archive" to archiveDate, "recent" to recentDate)) {
+                dao.cacheWord(CachedWord(word, "", word, "", ""))
+                dao.initializeReview(ReviewState(word, 1))
+                dao.addWordDay(WordDay(word, date.toString(), date.toEpochDay()))
+            }
+            dao.insertDailyPlan(DailyPlanEntity(today.toString()))
+            dao.insertDailyTasks(listOf(DailyTaskEntity(today.toString(), "recent", "recent", recentDate.toString())))
+
+            val plan = WordRepository(db).todayPlan()
+
+            assertEquals(setOf("archive", "recent"), plan.recent.tasks.map { it.word }.toSet())
+            assertEquals(archiveDate.toString(), dao.dailyPlan(today.toString())!!.cycleStartDate)
+        } finally { db.close() }
+    }
+
     @Test fun recentAndArchiveWordsShareOneReviewQueueAndRound() = runBlocking {
         val db = database()
         try {

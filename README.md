@@ -2,6 +2,11 @@
 
 一个本地优先的英语单词本：在 App 内查词，按手机本地日期归档，并通过到期队列复习。
 
+## 贡献者
+
+- [Citrui](https://github.com/Citrui)：项目发起与产品需求。
+- [Codex](https://github.com/openai/codex)：协助实现与维护。
+
 ## 功能
 
 - 网络释义同时显示中文（有道词典）和英文（Free Dictionary API），各自缓存和保存
